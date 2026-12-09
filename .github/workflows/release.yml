@@ -44,8 +44,14 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the update packages; the matching public key is in tauri.conf.json (see README).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseName: OpenNeural ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseDraft: true
           prerelease: false
+          # latest.json lets installed copies update themselves.
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true

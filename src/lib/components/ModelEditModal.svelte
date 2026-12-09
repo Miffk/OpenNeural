@@ -6,7 +6,7 @@
   import { fileName } from "../format";
   import Modal from "./Modal.svelte";
   import FitBadge from "./FitBadge.svelte";
-  import { FolderOpen, X } from "@lucide/svelte";
+  import Icon from "./Icon.svelte";
   import type { ComponentRole, FitReport, LibraryModel, ModelKind } from "../types";
 
   let { model, onclose }: { model: LibraryModel; onclose: () => void } = $props();
@@ -96,8 +96,8 @@
       <span class="label">{t("library.role.mmproj")}</span>
       <div class="row">
         <code class="small grow ellipsis">{m.mmproj ? fileName(m.mmproj) : t("common.none")}</code>
-        <button class="btn sm" onclick={pickMmproj}><FolderOpen size={14} />{t("common.browse")}</button>
-        {#if m.mmproj}<button class="btn sm icon ghost" onclick={() => (m.mmproj = null)} aria-label={t("common.remove")}><X size={14} /></button>{/if}
+        <button class="btn sm" onclick={pickMmproj}><Icon name="folder" size={14} />{t("common.browse")}</button>
+        {#if m.mmproj}<button class="btn sm icon ghost" onclick={() => (m.mmproj = null)} aria-label={t("common.remove")}><Icon name="close" size={14} /></button>{/if}
       </div>
     </div>
   {/if}
@@ -113,8 +113,8 @@
             <td class="small" style="width: 180px">{t(`library.role.${role}` as MessageKey)}</td>
             <td class="small mono ellipsis" style="max-width: 320px" title={path ?? ""}>{path ? fileName(path) : "—"}</td>
             <td style="width: 1%; white-space: nowrap">
-              <button class="btn sm icon ghost" onclick={() => pickComponent(role)} aria-label={t("common.browse")}><FolderOpen size={14} /></button>
-              {#if path}<button class="btn sm icon ghost" onclick={() => delete ensurePipeline().components[role]} aria-label={t("common.remove")}><X size={14} /></button>{/if}
+              <button class="btn sm icon ghost" onclick={() => pickComponent(role)} aria-label={t("common.browse")}><Icon name="folder" size={14} /></button>
+              {#if path}<button class="btn sm icon ghost" onclick={() => delete ensurePipeline().components[role]} aria-label={t("common.remove")}><Icon name="close" size={14} /></button>{/if}
             </td>
           </tr>
         {/each}

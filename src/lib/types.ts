@@ -142,6 +142,8 @@ export interface EngineStatus {
   recommendedVariant: string | null; variants: VariantSpec[];
 }
 
+export interface EngineUpdate { kind: EngineKind; variant: string; installed: string; latest: string }
+
 export interface LoadOptions { context: number; gpuLayers: number; threads: number; extraArgs: string | null; useMmproj: boolean }
 export interface LlmStatus { modelId: string; modelName: string; options: LoadOptions; port: number; loadSecs: number; vision: boolean }
 export interface GenStats { promptTokens: number | null; completionTokens: number; tokensPerSec: number | null; promptTokensPerSec: number | null; ttftMs: number | null; totalMs: number }
@@ -150,8 +152,14 @@ export type ChatEvent =
   | { type: "reasoning"; text: string }
   | { type: "done"; content: string; reasoning: string; stats: GenStats }
   | { type: "error"; message: string };
-export interface Chat { id: string; title: string; modelId: string | null; systemPrompt: string | null; createdAt: string; updatedAt: string }
-export interface ChatMessage { id: string; chatId: string; role: "user" | "assistant" | "system"; content: string; images: string[]; stats: any; createdAt: string }
+export type SessionKind = "chat" | "image" | "video" | "speech" | "compare";
+export interface Chat { id: string; kind: SessionKind; title: string; modelId: string | null; systemPrompt: string | null; createdAt: string; updatedAt: string }
+export interface ChatMessage {
+  id: string; chatId: string; role: "user" | "assistant" | "system"; content: string; images: string[]; stats: any;
+  files: string[]; outputs: string[]; createdAt: string;
+}
+export interface SessionReply { chat: Chat; message: ChatMessage }
+export interface SearchHit { chat: Chat; snippet: string | null }
 export interface SamplingParams { temperature?: number | null; topP?: number | null; maxTokens?: number | null }
 
 export type GenMode = "image" | "video";
@@ -160,8 +168,7 @@ export interface GenRequest {
   sampler?: string | null; batch: number; initImage?: string | null; strength?: number | null; frames?: number | null; fps?: number | null;
   flowShift?: number | null; flags: string[]; extraArgs?: string | null;
 }
-export interface GenProgress { stage: string; step: number; total: number; speed: string | null }
-export interface HistoryItem { id: string; kind: "image" | "video" | "transcript"; modelId: string | null; modelName: string | null; prompt: string; outputPath: string | null; params: any; createdAt: string }
+export interface GenProgress { stage: string; step: number; total: number; speed: string | null; preview?: string }
 
 export interface TranscribeOptions { language: string; translate: boolean; threads: number; useGpu: boolean }
 export interface Segment { startMs: number; endMs: number; text: string }

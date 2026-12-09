@@ -36,6 +36,7 @@ export const api = {
 
   enginesStatus: () => invoke<T.EngineStatus[]>("engines_status"),
   installEngine: (kind: T.EngineKind, variant: string | null) => invoke<string>("install_engine", { kind, variant }),
+  engineUpdates: () => invoke<T.EngineUpdate[]>("engine_updates"),
   setEnginePath: (kind: T.EngineKind, path: string | null) => invoke<void>("set_engine_path", { kind, path }),
   removeEngine: (kind: T.EngineKind) => invoke<void>("remove_engine", { kind }),
 
@@ -46,7 +47,8 @@ export const api = {
   llmLogs: () => invoke<string[]>("llm_logs"),
   listChats: () => invoke<T.Chat[]>("list_chats"),
   getMessages: (chatId: string) => invoke<T.ChatMessage[]>("get_messages", { chatId }),
-  deleteChat: (chatId: string) => invoke<void>("delete_chat", { chatId }),
+  deleteChat: (chatId: string, deleteFiles = false) => invoke<void>("delete_chat", { chatId, deleteFiles }),
+  searchChats: (query: string) => invoke<T.SearchHit[]>("search_chats", { query }),
   updateChat: (chat: T.Chat) => invoke<void>("update_chat", { chat }),
   truncateChat: (chatId: string, fromMessageId: string) => invoke<void>("truncate_chat", { chatId, fromMessageId }),
   chatSend: (
@@ -59,35 +61,33 @@ export const api = {
   },
   chatStop: () => invoke<void>("chat_stop"),
 
-  generateMedia: (modelId: string, request: T.GenRequest, onProgress: (p: T.GenProgress) => void) => {
+  generateMedia: (modelId: string, request: T.GenRequest, chatId: string | null, onProgress: (p: T.GenProgress) => void) => {
     const ch = new Channel<T.GenProgress>();
     ch.onmessage = onProgress;
-    return invoke<T.HistoryItem[]>("generate_media", { modelId, request, onProgress: ch });
+    return invoke<T.SessionReply>("generate_media", { modelId, request, chatId, onProgress: ch });
   },
   cancelGeneration: () => invoke<void>("cancel_generation"),
-  listHistory: (kind: string | null, limit = 200) => invoke<T.HistoryItem[]>("list_history", { kind, limit }),
-  deleteHistory: (id: string, deleteFile: boolean) => invoke<void>("delete_history", { id, deleteFile }),
 
-  transcribe: (modelId: string, audioPath: string, options: T.TranscribeOptions, onProgress: (p: number) => void) => {
+  transcribe: (modelId: string, audioPath: string, options: T.TranscribeOptions, chatId: string | null, onProgress: (p: number) => void) => {
     const ch = new Channel<number>();
     ch.onmessage = onProgress;
-    return invoke<{ transcript: T.Transcript; item: T.HistoryItem }>("transcribe", { modelId, audioPath, options, onProgress: ch });
+    return invoke<T.SessionReply>("transcribe", { modelId, audioPath, options, chatId, onProgress: ch });
   },
   cancelTranscription: () => invoke<void>("cancel_transcription"),
   renderTranscript: (transcript: T.Transcript, format: string) => invoke<string>("render_transcript", { transcript, format }),
 
   compareLlms: (
-    request: { modelIds: string[]; prompt: string; systemPrompt: string | null; params: T.SamplingParams },
+    request: { chatId: string | null; modelIds: string[]; prompt: string; systemPrompt: string | null; params: T.SamplingParams },
     onEvent: (e: T.CompareEvent) => void,
   ) => {
     const ch = new Channel<T.CompareEvent>();
     ch.onmessage = onEvent;
-    return invoke<T.CompareResult[]>("compare_llms", { request, onEvent: ch });
+    return invoke<T.SessionReply>("compare_llms", { request, onEvent: ch });
   },
-  compareMedia: (request: { modelIds: string[]; request: T.GenRequest }, onEvent: (e: T.CompareEvent) => void) => {
+  compareMedia: (request: { chatId: string | null; modelIds: string[]; request: T.GenRequest }, onEvent: (e: T.CompareEvent) => void) => {
     const ch = new Channel<T.CompareEvent>();
     ch.onmessage = onEvent;
-    return invoke<T.CompareResult[]>("compare_media", { request, onEvent: ch });
+    return invoke<T.SessionReply>("compare_media", { request, onEvent: ch });
   },
   cancelCompare: () => invoke<void>("cancel_compare"),
 };

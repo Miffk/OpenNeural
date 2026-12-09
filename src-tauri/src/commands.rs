@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::path::PathBuf;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 type S<'a> = State<'a, AppState>;
@@ -450,6 +450,29 @@ pub async fn install_engine(state: S<'_>, kind: EngineKind, variant: Option<Stri
     Ok(state.downloads.enqueue(title, "engine", files, JobPurpose::Engine(job)))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineUpdate {
+    pub kind: EngineKind,
+    pub variant: String,
+    pub installed: String,
+    pub latest: String,
+}
+
+/// Newer upstream releases of the engines OpenNeural installed itself.
+#[tauri::command]
+pub async fn engine_updates(state: S<'_>) -> AppResult<Vec<EngineUpdate>> {
+    let installed = state.settings().engines;
+    let mut out = Vec::new();
+    for (kind, inst) in installed {
+        let release = engines::latest_release(&state.http, kind).await?;
+        if release.tag != inst.version {
+            out.push(EngineUpdate { kind, variant: inst.variant, installed: inst.version, latest: release.tag });
+        }
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 pub fn set_engine_path(state: S<'_>, kind: EngineKind, path: Option<PathBuf>) -> AppResult<()> {
     let mut s = state.settings();
@@ -516,8 +539,20 @@ pub fn list_chats(state: S<'_>) -> AppResult<Vec<Chat>> {
 }
 
 #[tauri::command]
-pub fn get_messages(state: S<'_>, chat_id: String) -> AppResult<Vec<ChatMessage>> {
-    state.library.messages(&chat_id)
+pub fn get_messages(app: AppHandle, state: S<'_>, chat_id: String) -> AppResult<Vec<ChatMessage>> {
+    let messages = state.library.messages(&chat_id)?;
+    // Files the user attached may live anywhere: let the UI show the ones its sessions refer to.
+    allow_files(&app, messages.iter().flat_map(|m| m.files.iter().chain(m.outputs.iter())));
+    Ok(messages)
+}
+
+fn allow_files<'a>(app: &AppHandle, paths: impl IntoIterator<Item = &'a PathBuf>) {
+    let scope = app.asset_protocol_scope();
+    for p in paths {
+        if p.is_file() {
+            let _ = scope.allow_file(p);
+        }
+    }
 }
 
 #[tauri::command]
@@ -533,10 +568,20 @@ pub fn search_chats(state: S<'_>, query: String) -> AppResult<Vec<library::Searc
 /// Open an existing session or start a new one of `kind`, and mark it as just used.
 fn open_session(state: &AppState, chat_id: Option<&str>, kind: &str, title: &str, model_id: Option<&str>) -> AppResult<Chat> {
     let now = library::now();
-    let mut chat = match chat_id {
-        Some(id) => state.library.get_chat(id)?,
+    // The UI may name a new session itself, so it can show it before the first reply arrives.
+    let existing = match chat_id {
+        Some(id) => match state.library.get_chat(id) {
+            Ok(c) => Some(c),
+            Err(AppError::NotFound(_)) => None,
+            Err(e) => return Err(e),
+        },
+        None => None,
+    };
+    let valid_id = chat_id.filter(|id| !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    let mut chat = match existing {
+        Some(c) => c,
         None => Chat {
-            id: library::new_id(),
+            id: valid_id.map(str::to_string).unwrap_or_else(library::new_id),
             kind: kind.into(),
             title: title_from(title),
             model_id: None,
@@ -705,6 +750,7 @@ pub async fn generate_media(
     let chat = open_session(&state, chat_id.as_deref(), if video { "video" } else { "image" }, &request.prompt, Some(&model.id))?;
     let mut user = message(&chat.id, "user", request.prompt.clone());
     user.files = request.init_image.iter().map(PathBuf::from).collect();
+    allow_files(&app, &user.files);
     user.stats = Some(json!({"request": request}));
     state.library.add_message(&user)?;
     let _ = app.emit(SESSIONS_CHANGED, ());

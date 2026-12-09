@@ -1,14 +1,14 @@
 <script lang="ts">
   import { app } from "../stores.svelte";
-  import { CircleCheck, CircleAlert, Info, X } from "@lucide/svelte";
+  import Icon from "./Icon.svelte";
 </script>
 
 <div class="toasts">
   {#each app.toasts as toast (toast.id)}
     <div class="toast {toast.kind}">
-      {#if toast.kind === "success"}<CircleCheck size={16} />{:else if toast.kind === "error"}<CircleAlert size={16} />{:else}<Info size={16} />{/if}
+      {#if toast.kind === "success"}<Icon name="success" size={16} />{:else if toast.kind === "error"}<Icon name="error" size={16} />{:else}<Icon name="info" size={16} />{/if}
       <span class="grow">{toast.text}</span>
-      <button class="btn ghost icon sm" onclick={() => app.dismiss(toast.id)} aria-label="Close"><X size={14} /></button>
+      <button class="btn ghost icon sm" onclick={() => app.dismiss(toast.id)} aria-label="Close"><Icon name="close" size={14} /></button>
     </div>
   {/each}
 </div>

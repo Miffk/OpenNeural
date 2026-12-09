@@ -24,13 +24,22 @@
       "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob: https:; media-src 'self' asset: http://asset.localhost blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**", "$APPLOCALDATA/**"]
+        "scope": [
+          "$APPDATA/**",
+          "$APPLOCALDATA/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "deb", "rpm", "appimage"],
+    "targets": [
+      "nsis",
+      "msi",
+      "deb",
+      "rpm",
+      "appimage"
+    ],
     "category": "Utility",
     "shortDescription": "Local neural networks manager",
     "longDescription": "Run local LLMs, Whisper speech recognition, Stable Diffusion images and video generation. Download models from Hugging Face with hardware-aware recommendations.",
@@ -43,10 +52,38 @@
     ],
     "resources": [],
     "linux": {
-      "deb": { "depends": [] }
+      "deb": {
+        "depends": []
+      }
     },
     "windows": {
-      "nsis": { "installMode": "currentUser", "languages": ["English", "Russian", "German", "French", "Spanish", "PortugueseBR", "SimpChinese", "Japanese", "Ukrainian"], "displayLanguageSelector": true }
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "Russian",
+          "German",
+          "French",
+          "Spanish",
+          "PortugueseBR",
+          "SimpChinese",
+          "Japanese",
+          "Ukrainian"
+        ],
+        "displayLanguageSelector": true
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJERUNDMTVCMTdGRDBGOEEKUldTS0QvMFhXOEhzdmI3WTljOUovZG5OMjAxT1h2NVpacUxhWWh5bVFIckgxeUptU3c4Sy91YW4K",
+      "endpoints": [
+        "https://github.com/Miffk/OpenNeural/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

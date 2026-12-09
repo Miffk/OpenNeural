@@ -6,7 +6,7 @@
   import { bytes, compact, errorText, num } from "../format";
   import Modal from "./Modal.svelte";
   import FitBadge from "./FitBadge.svelte";
-  import { Download, ExternalLink, LoaderCircle, Lock, Sparkles, Heart } from "@lucide/svelte";
+  import Icon from "./Icon.svelte";
   import type { ComponentRole, ModelKind, RatedDetails } from "../types";
 
   let { repo, onclose }: { repo: string; onclose: () => void } = $props();
@@ -95,23 +95,23 @@
   {#if error}
     <div class="alert error">{error}</div>
   {:else if !data}
-    <div class="empty"><LoaderCircle class="spin" size={24} /></div>
+    <div class="empty"><Icon name="loader" size={24} /></div>
   {:else}
     {@const d = data.details}
     <div class="row wrap">
       {#if d.model.pipelineTag}<span class="chip">{d.model.pipelineTag}</span>{/if}
       {#if d.license}<span class="chip">{t("discover.license", { l: d.license })}</span>{/if}
-      <span class="chip"><Download size={11} />{compact(d.model.downloads)}</span>
-      <span class="chip"><Heart size={11} />{compact(d.model.likes)}</span>
+      <span class="chip"><Icon name="download" size={11} />{compact(d.model.downloads)}</span>
+      <span class="chip"><Icon name="heart" size={11} />{compact(d.model.likes)}</span>
       {#if d.gguf?.totalParams}<span class="chip">{t("discover.params", { n: num(d.gguf.totalParams / 1e9, 1) })}</span>{/if}
       {#if data.meta?.contextLength}<span class="chip">{t("discover.context", { n: compact(data.meta.contextLength) })}</span>{/if}
       {#if data.meta?.architecture}<span class="chip mono">{data.meta.architecture}</span>{/if}
       <span class="spacer"></span>
-      <button class="btn sm ghost" onclick={() => openUrl(`https://huggingface.co/${repo}`)}><ExternalLink size={14} />{t("discover.openOnHf")}</button>
+      <button class="btn sm ghost" onclick={() => openUrl(`https://huggingface.co/${repo}`)}><Icon name="external" size={14} />{t("discover.openOnHf")}</button>
     </div>
 
     {#if d.model.gated}
-      <div class="alert warn"><Lock size={16} /><span>{t("discover.gated")}</span></div>
+      <div class="alert warn"><Icon name="lock" size={16} /><span>{t("discover.gated")}</span></div>
     {/if}
 
     {#if d.variants.length}
@@ -126,7 +126,7 @@
                   <td><input type="radio" name="variant" checked={selected === v.name} /></td>
                   <td>
                     <span class="mono">{v.quant ?? v.name}</span>
-                    {#if data.recommended === i}<span class="chip accent"><Sparkles size={11} />{t("discover.recommendedVariant")}</span>{/if}
+                    {#if data.recommended === i}<span class="chip accent"><Icon name="sparkle" size={11} />{t("discover.recommendedVariant")}</span>{/if}
                     {#if v.files.length > 1}<span class="chip">{v.files.length} × part</span>{/if}
                   </td>
                   <td class="mono">{bytes(v.size)}</td>
@@ -187,10 +187,10 @@
   {#snippet footer()}
     <button class="btn" onclick={onclose}>{t("common.cancel")}</button>
     {#if data?.details.variants.length}
-      <button class="btn primary" disabled={!selected || busy} onclick={downloadVariant}><Download size={16} />{t("common.download")}</button>
+      <button class="btn primary" disabled={!selected || busy} onclick={downloadVariant}><Icon name="download" size={16} />{t("common.download")}</button>
     {:else if data}
       <button class="btn primary" disabled={!selectedCount || busy} onclick={downloadFiles}>
-        <Download size={16} />{t("discover.downloadSelected")} ({selectedCount})
+        <Icon name="download" size={16} />{t("discover.downloadSelected")} ({selectedCount})
       </button>
     {/if}
   {/snippet}

@@ -200,3 +200,17 @@ table.table { width: 100%; border-collapse: collapse; }
 .md table { border-collapse: collapse; }
 .md th, .md td { border: 1px solid var(--border); padding: 4px 8px; }
 .md img { max-width: 100%; }
+
+/* Menus (popovers) */
+.menu-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--text); cursor: pointer; text-align: left; font-size: 13.5px;
+}
+.menu-item:hover:not(:disabled) { background: var(--bg-hover); }
+.menu-item:disabled { opacity: .45; cursor: default; }
+.menu-item.danger { color: var(--red); }
+.menu-item.danger:hover:not(:disabled) { background: var(--red-soft); }
+.menu-label { font-size: 12px; color: var(--text-3); font-weight: 600; padding: 8px 10px 4px; }
+.menu-sep { height: 1px; background: var(--border); margin: 6px 4px; }
+
+.icon { flex-shrink: 0; vertical-align: middle; }

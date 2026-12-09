@@ -1,15 +1,20 @@
-// Global application state shared by all pages.
+// Global application state shared by all views.
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
 import { i18n, t } from "./i18n/index.svelte";
 import { theme } from "./theme.svelte";
 import { errorText } from "./format";
+import { sessions } from "./sessions.svelte";
+import { updater } from "./updater.svelte";
 import type * as T from "./types";
 
-export type Page =
-  | "home" | "discover" | "library" | "chat" | "images" | "video" | "speech" | "compare" | "downloads" | "engines" | "settings";
+export type View = "session" | "models" | "settings";
+export type ModelsTab = "mine" | "catalog" | "hub";
+export type SettingsSection = "general" | "hardware" | "engines" | "storage" | "performance" | "huggingface" | "tools" | "updates" | "about";
 
 export interface Toast { id: number; kind: "info" | "success" | "error"; text: string }
+
+const SIDEBAR_KEY = "openneural.sidebarCollapsed";
 
 class AppStore {
   ready = $state(false);
@@ -19,13 +24,17 @@ class AppStore {
   models = $state<T.LibraryModel[]>([]);
   downloads = $state<T.DownloadJob[]>([]);
   engines = $state<T.EngineStatus[]>([]);
+  catalog = $state<T.CatalogView | null>(null);
   llm = $state<T.LlmStatus | null>(null);
   llmLoading = $state(false);
-  historyVersion = $state(0);
 
-  page = $state<Page>("home");
-  /** Model to preselect when navigating to a page (e.g. "Chat" button in the library). */
-  pageModel = $state<string | null>(null);
+  view = $state<View>("session");
+  modelsTab = $state<ModelsTab>("mine");
+  modelsKind = $state<T.SearchTask>("llm");
+  settingsSection = $state<SettingsSection>("general");
+  sidebarCollapsed = $state(localStorage.getItem(SIDEBAR_KEY) === "1");
+  searchOpen = $state(false);
+  downloadsOpen = $state(false);
   toasts = $state<Toast[]>([]);
   #toastId = 0;
 
@@ -33,8 +42,8 @@ class AppStore {
     return this.boot?.settings ?? null;
   }
 
-  get activeDownloads(): number {
-    return this.downloads.filter((d) => ["queued", "running", "verifying", "installing"].includes(d.state)).length;
+  get activeDownloads(): T.DownloadJob[] {
+    return this.downloads.filter((d) => ["queued", "running", "verifying", "installing", "paused"].includes(d.state));
   }
 
   modelsOf(kind: T.ModelKind): T.LibraryModel[] {
@@ -52,22 +61,35 @@ class AppStore {
       i18n.apply(boot.settings.language, boot.systemLanguage);
       await theme.set(boot.settings.theme);
       await Promise.all([
-        this.refreshModels(), this.refreshDownloads(), this.refreshEngines(), this.refreshLlm(),
+        this.refreshModels(), this.refreshDownloads(), this.refreshEngines(), this.refreshLlm(), sessions.refresh(),
         api.hardware().then((hw) => (this.hardware = hw)),
       ]);
       await listen<T.DownloadJob>("download-progress", (e) => this.#upsertJob(e.payload));
       await listen("library-changed", () => this.refreshModels());
       await listen("engines-changed", () => this.refreshEngines());
-      await listen("history-changed", () => this.historyVersion++);
+      await listen("sessions-changed", () => sessions.refresh());
+      this.refreshCatalog();
+      updater.start();
       this.ready = true;
     } catch (e) {
       this.fatal = errorText(e);
     }
   }
 
-  go(page: Page, modelId: string | null = null) {
-    this.page = page;
-    this.pageModel = modelId;
+  openModels(tab: ModelsTab = "mine", kind?: T.SearchTask) {
+    this.view = "models";
+    this.modelsTab = tab;
+    if (kind) this.modelsKind = kind;
+  }
+
+  openSettings(section: SettingsSection = "general") {
+    this.view = "settings";
+    this.settingsSection = section;
+  }
+
+  toggleSidebar() {
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+    localStorage.setItem(SIDEBAR_KEY, this.sidebarCollapsed ? "1" : "0");
   }
 
   #upsertJob(job: T.DownloadJob) {
@@ -80,6 +102,14 @@ class AppStore {
 
   async refreshModels() {
     this.models = await api.listModels();
+    this.refreshCatalog();
+  }
+  async refreshCatalog() {
+    try {
+      this.catalog = await api.catalog();
+    } catch {
+      /* the catalog is optional: model pickers simply show no suggestions */
+    }
   }
   async refreshDownloads() {
     this.downloads = await api.listDownloads();
