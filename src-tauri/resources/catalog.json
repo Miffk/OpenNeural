@@ -1,0 +1,577 @@
+{
+ "llm": [
+  {
+   "id": "qwen3.5-0.8b",
+   "name": "Qwen3.5 0.8B",
+   "repo": "ggml-org/Qwen3.5-0.8B-GGUF",
+   "params": 770000000,
+   "q4Size": 560000000,
+   "context": 262144,
+   "tags": [
+    "vision",
+    "tiny"
+   ],
+   "desc": {
+    "en": "Tiny multilingual model with vision. Runs on almost anything.",
+    "ru": "Крошечная мультиязычная модель с поддержкой изображений. Работает почти на любом ПК."
+   }
+  },
+  {
+   "id": "gemma-3-1b",
+   "name": "Gemma 3 1B",
+   "repo": "ggml-org/gemma-3-1b-it-GGUF",
+   "params": 1000000000,
+   "q4Size": 810000000,
+   "context": 32768,
+   "tags": [
+    "tiny"
+   ],
+   "desc": {
+    "en": "Small and fast Google model for simple tasks.",
+    "ru": "Маленькая и быстрая модель Google для простых задач."
+   }
+  },
+  {
+   "id": "gemma-4-e2b",
+   "name": "Gemma 4 E2B",
+   "repo": "ggml-org/gemma-4-E2B-it-GGUF",
+   "params": 4650000000,
+   "q4Size": 2840000000,
+   "context": 131072,
+   "tags": [
+    "vision",
+    "audio"
+   ],
+   "desc": {
+    "en": "Efficient on-device Gemma 4 with image and audio input.",
+    "ru": "Экономичная Gemma 4 для слабых ПК, понимает изображения и звук."
+   }
+  },
+  {
+   "id": "qwen3.5-4b",
+   "name": "Qwen3.5 4B",
+   "repo": "ggml-org/Qwen3.5-4B-GGUF",
+   "params": 4210000000,
+   "q4Size": 3030000000,
+   "context": 262144,
+   "tags": [
+    "vision",
+    "multilingual"
+   ],
+   "desc": {
+    "en": "Great quality for its size, long context, vision.",
+    "ru": "Отличное качество для своего размера, длинный контекст, зрение."
+   }
+  },
+  {
+   "id": "gemma-4-e4b",
+   "name": "Gemma 4 E4B",
+   "repo": "ggml-org/gemma-4-E4B-it-GGUF",
+   "params": 7520000000,
+   "q4Size": 4590000000,
+   "context": 131072,
+   "tags": [
+    "vision",
+    "audio"
+   ],
+   "desc": {
+    "en": "Balanced Gemma 4 for laptops and mid-range PCs.",
+    "ru": "Сбалансированная Gemma 4 для ноутбуков и средних ПК."
+   }
+  },
+  {
+   "id": "qwen3.5-9b",
+   "name": "Qwen3.5 9B",
+   "repo": "unsloth/Qwen3.5-9B-GGUF",
+   "params": 8950000000,
+   "q4Size": 5680000000,
+   "context": 262144,
+   "tags": [
+    "vision",
+    "multilingual"
+   ],
+   "desc": {
+    "en": "Strong all-rounder for 8 GB GPUs.",
+    "ru": "Сильная универсальная модель для видеокарт с 8 ГБ."
+   }
+  },
+  {
+   "id": "gemma-4-12b",
+   "name": "Gemma 4 12B",
+   "repo": "ggml-org/gemma-4-12B-it-GGUF",
+   "params": 11910000000,
+   "q4Size": 7220000000,
+   "context": 262144,
+   "tags": [
+    "vision"
+   ],
+   "desc": {
+    "en": "High-quality Gemma 4 for 12 GB GPUs.",
+    "ru": "Качественная Gemma 4 для видеокарт с 12 ГБ."
+   }
+  },
+  {
+   "id": "gpt-oss-20b",
+   "name": "gpt-oss 20B",
+   "repo": "ggml-org/gpt-oss-20b-GGUF",
+   "params": 20910000000,
+   "q4Size": 12110000000,
+   "context": 131072,
+   "tags": [
+    "reasoning",
+    "moe"
+   ],
+   "desc": {
+    "en": "OpenAI open-weight reasoning model (MoE, fast).",
+    "ru": "Открытая модель OpenAI с рассуждениями (MoE, быстрая)."
+   }
+  },
+  {
+   "id": "gemma-4-26b-a4b",
+   "name": "Gemma 4 26B A4B",
+   "repo": "ggml-org/gemma-4-26B-A4B-it-GGUF",
+   "params": 25230000000,
+   "q4Size": 14620000000,
+   "context": 262144,
+   "tags": [
+    "vision",
+    "moe"
+   ],
+   "desc": {
+    "en": "Mixture-of-experts Gemma 4: big model quality, small model speed.",
+    "ru": "Gemma 4 с архитектурой MoE: качество большой модели при скорости маленькой."
+   }
+  },
+  {
+   "id": "qwen3-coder-30b-a3b",
+   "name": "Qwen3 Coder 30B A3B",
+   "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+   "params": 30530000000,
+   "q4Size": 18560000000,
+   "context": 262144,
+   "tags": [
+    "coding",
+    "moe"
+   ],
+   "desc": {
+    "en": "Coding assistant, MoE — fast even with partial CPU offload.",
+    "ru": "Ассистент для программирования, MoE — быстрый даже при частичной работе на CPU."
+   }
+  },
+  {
+   "id": "qwen3.8-27b",
+   "name": "Qwen3.8 27B",
+   "repo": "ggml-org/Qwen3.8-27B-GGUF",
+   "params": 26900000000,
+   "q4Size": 19400000000,
+   "context": 262144,
+   "tags": [
+    "vision",
+    "multilingual"
+   ],
+   "desc": {
+    "en": "Dense 27B model for 24 GB GPUs.",
+    "ru": "Плотная 27B-модель для видеокарт с 24 ГБ."
+   }
+  },
+  {
+   "id": "qwen4-35b-a3b",
+   "name": "Qwen4 35B A3B",
+   "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+   "params": 35000000000,
+   "q4Size": 32900000000,
+   "context": 1048576,
+   "tags": [
+    "vision",
+    "moe",
+    "multilingual"
+   ],
+   "desc": {
+    "en": "Flagship-class MoE model with 1M context.",
+    "ru": "MoE-модель флагманского уровня с контекстом 1M."
+   }
+  },
+  {
+   "id": "gpt-oss-120b",
+   "name": "gpt-oss 120B",
+   "repo": "ggml-org/gpt-oss-120b-GGUF",
+   "params": 116830000000,
+   "q4Size": 63390000000,
+   "context": 131072,
+   "tags": [
+    "reasoning",
+    "moe"
+   ],
+   "desc": {
+    "en": "Large reasoning model for workstations (64 GB+ RAM).",
+    "ru": "Большая модель с рассуждениями для рабочих станций (64 ГБ+ ОЗУ)."
+   }
+  }
+ ],
+ "bundles": [
+  {
+   "id": "sd-turbo",
+   "kind": "image",
+   "name": "SD Turbo",
+   "tags": [
+    "fast"
+   ],
+   "desc": {
+    "en": "Real-time 512px images in 1–4 steps. Good first model.",
+    "ru": "Картинки 512px за 1–4 шага почти мгновенно. Хороший первый выбор."
+   },
+   "files": [
+    {
+     "repo": "stabilityai/sd-turbo",
+     "path": "sd_turbo.safetensors",
+     "size": 5210000000,
+     "role": "model"
+    }
+   ],
+   "defaults": {
+    "steps": 4,
+    "cfgScale": 1.0,
+    "width": 512,
+    "height": 512,
+    "sampler": "euler_a"
+   }
+  },
+  {
+   "id": "sd15",
+   "kind": "image",
+   "name": "Stable Diffusion 1.5",
+   "tags": [
+    "classic"
+   ],
+   "desc": {
+    "en": "Classic model with a huge ecosystem of LoRAs and styles.",
+    "ru": "Классическая модель с огромной экосистемой LoRA и стилей."
+   },
+   "files": [
+    {
+     "repo": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+     "path": "v1-5-pruned-emaonly.safetensors",
+     "size": 4269999999,
+     "role": "model"
+    }
+   ],
+   "defaults": {
+    "steps": 25,
+    "cfgScale": 7.0,
+    "width": 512,
+    "height": 512,
+    "sampler": "euler_a"
+   }
+  },
+  {
+   "id": "sdxl-turbo",
+   "kind": "image",
+   "name": "SDXL Turbo",
+   "tags": [
+    "fast"
+   ],
+   "desc": {
+    "en": "Fast SDXL distillation, 1–4 steps.",
+    "ru": "Быстрая версия SDXL, 1–4 шага."
+   },
+   "files": [
+    {
+     "repo": "stabilityai/sdxl-turbo",
+     "path": "sd_xl_turbo_1.0_fp16.safetensors",
+     "size": 6940000000,
+     "role": "model"
+    }
+   ],
+   "defaults": {
+    "steps": 4,
+    "cfgScale": 1.0,
+    "width": 512,
+    "height": 512,
+    "sampler": "euler_a"
+   }
+  },
+  {
+   "id": "sdxl",
+   "kind": "image",
+   "name": "Stable Diffusion XL 1.0",
+   "tags": [
+    "quality"
+   ],
+   "desc": {
+    "en": "High-quality 1024px images.",
+    "ru": "Качественные изображения 1024px."
+   },
+   "files": [
+    {
+     "repo": "stabilityai/stable-diffusion-xl-base-1.0",
+     "path": "sd_xl_base_1.0.safetensors",
+     "size": 6940000000,
+     "role": "model"
+    },
+    {
+     "repo": "madebyollin/sdxl-vae-fp16-fix",
+     "path": "sdxl_vae.safetensors",
+     "size": 330000000,
+     "role": "vae"
+    }
+   ],
+   "defaults": {
+    "steps": 30,
+    "cfgScale": 7.0,
+    "width": 1024,
+    "height": 1024,
+    "sampler": "euler_a"
+   }
+  },
+  {
+   "id": "z-image-turbo",
+   "kind": "image",
+   "name": "Z-Image Turbo (Q4_K)",
+   "tags": [
+    "quality",
+    "fast"
+   ],
+   "desc": {
+    "en": "Modern photorealistic model with great text rendering, 8 steps.",
+    "ru": "Современная фотореалистичная модель, хорошо рисует текст, 8 шагов."
+   },
+   "files": [
+    {
+     "repo": "leejet/Z-Image-Turbo-GGUF",
+     "path": "z_image_turbo-Q4_K.gguf",
+     "size": 3860000000,
+     "role": "diffusion_model"
+    },
+    {
+     "repo": "Comfy-Org/z_image_turbo",
+     "path": "split_files/vae/ae.safetensors",
+     "size": 340000000,
+     "role": "vae"
+    },
+    {
+     "repo": "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+     "path": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     "size": 2500000000,
+     "role": "llm"
+    }
+   ],
+   "defaults": {
+    "steps": 8,
+    "cfgScale": 1.0,
+    "width": 768,
+    "height": 1024,
+    "sampler": "euler"
+   }
+  },
+  {
+   "id": "flux1-schnell",
+   "kind": "image",
+   "name": "FLUX.1 schnell (Q4_K)",
+   "tags": [
+    "quality"
+   ],
+   "desc": {
+    "en": "Excellent prompt following in 4 steps.",
+    "ru": "Отлично следует описанию, 4 шага."
+   },
+   "files": [
+    {
+     "repo": "leejet/FLUX.1-schnell-gguf",
+     "path": "flux1-schnell-q4_k.gguf",
+     "size": 6880000000,
+     "role": "diffusion_model"
+    },
+    {
+     "repo": "Comfy-Org/z_image_turbo",
+     "path": "split_files/vae/ae.safetensors",
+     "size": 340000000,
+     "role": "vae"
+    },
+    {
+     "repo": "comfyanonymous/flux_text_encoders",
+     "path": "clip_l.safetensors",
+     "size": 250000000,
+     "role": "clip_l"
+    },
+    {
+     "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+     "path": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+     "size": 2900000000,
+     "role": "t5xxl"
+    }
+   ],
+   "defaults": {
+    "steps": 4,
+    "cfgScale": 1.0,
+    "width": 768,
+    "height": 768,
+    "sampler": "euler"
+   }
+  },
+  {
+   "id": "wan2.1-t2v-1.3b",
+   "kind": "video",
+   "name": "Wan 2.1 T2V 1.3B",
+   "tags": [
+    "video",
+    "light"
+   ],
+   "desc": {
+    "en": "Text-to-video that fits 8 GB GPUs. 480p, ~2 s clips.",
+    "ru": "Видео по тексту для видеокарт с 8 ГБ. 480p, ролики ~2 с."
+   },
+   "files": [
+    {
+     "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+     "path": "split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors",
+     "size": 2840000000,
+     "role": "diffusion_model"
+    },
+    {
+     "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+     "path": "split_files/vae/wan_2.1_vae.safetensors",
+     "size": 250000000,
+     "role": "vae"
+    },
+    {
+     "repo": "city96/umt5-xxl-encoder-gguf",
+     "path": "umt5-xxl-encoder-Q4_K_M.gguf",
+     "size": 3660000000,
+     "role": "t5xxl"
+    }
+   ],
+   "defaults": {
+    "steps": 20,
+    "cfgScale": 6.0,
+    "width": 832,
+    "height": 480,
+    "sampler": "euler",
+    "frames": 33,
+    "fps": 16,
+    "negativePrompt": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+   }
+  },
+  {
+   "id": "wan2.2-ti2v-5b",
+   "kind": "video",
+   "name": "Wan 2.2 TI2V 5B (Q4_K_M)",
+   "tags": [
+    "video",
+    "quality"
+   ],
+   "desc": {
+    "en": "Text/image-to-video, better quality. 12 GB+ VRAM recommended.",
+    "ru": "Видео по тексту или картинке, выше качество. Рекомендуется от 12 ГБ VRAM."
+   },
+   "files": [
+    {
+     "repo": "QuantStack/Wan2.2-TI2V-5B-GGUF",
+     "path": "Wan2.2-TI2V-5B-Q4_K_M.gguf",
+     "size": 3430000000,
+     "role": "diffusion_model"
+    },
+    {
+     "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "path": "split_files/vae/wan2.2_vae.safetensors",
+     "size": 1410000000,
+     "role": "vae"
+    },
+    {
+     "repo": "city96/umt5-xxl-encoder-gguf",
+     "path": "umt5-xxl-encoder-Q4_K_M.gguf",
+     "size": 3660000000,
+     "role": "t5xxl"
+    }
+   ],
+   "defaults": {
+    "steps": 20,
+    "cfgScale": 6.0,
+    "width": 832,
+    "height": 480,
+    "sampler": "euler",
+    "frames": 33,
+    "fps": 16,
+    "negativePrompt": "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+   }
+  }
+ ],
+ "speech": [
+  {
+   "id": "whisper-tiny",
+   "name": "Whisper Tiny",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-tiny.bin",
+   "size": 78000000,
+   "desc": {
+    "en": "Fastest, lowest accuracy.",
+    "ru": "Самая быстрая, низкая точность."
+   }
+  },
+  {
+   "id": "whisper-base",
+   "name": "Whisper Base",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-base.bin",
+   "size": 148000000,
+   "desc": {
+    "en": "Fast, OK for clear speech.",
+    "ru": "Быстрая, подходит для чёткой речи."
+   }
+  },
+  {
+   "id": "whisper-small",
+   "name": "Whisper Small",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-small.bin",
+   "size": 488000000,
+   "desc": {
+    "en": "Good balance for CPU.",
+    "ru": "Хороший баланс для CPU."
+   }
+  },
+  {
+   "id": "whisper-medium-q5",
+   "name": "Whisper Medium (Q5)",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-medium-q5_0.bin",
+   "size": 539000000,
+   "desc": {
+    "en": "Accurate, quantized for speed.",
+    "ru": "Точная, сжатая для скорости."
+   }
+  },
+  {
+   "id": "whisper-large-v3-turbo-q5",
+   "name": "Whisper Large v3 Turbo (Q5)",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-large-v3-turbo-q5_0.bin",
+   "size": 574000000,
+   "desc": {
+    "en": "Near-best accuracy, compact.",
+    "ru": "Почти максимальная точность, компактная."
+   }
+  },
+  {
+   "id": "whisper-large-v3-turbo",
+   "name": "Whisper Large v3 Turbo",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-large-v3-turbo.bin",
+   "size": 1620000000,
+   "desc": {
+    "en": "Best speed/accuracy on GPU.",
+    "ru": "Лучшее соотношение скорость/точность на GPU."
+   }
+  },
+  {
+   "id": "whisper-large-v3",
+   "name": "Whisper Large v3",
+   "repo": "ggerganov/whisper.cpp",
+   "path": "ggml-large-v3.bin",
+   "size": 3100000000,
+   "desc": {
+    "en": "Maximum accuracy, slow.",
+    "ru": "Максимальная точность, медленная."
+   }
+  }
+ ]
+}
