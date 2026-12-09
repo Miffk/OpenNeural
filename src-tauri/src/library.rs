@@ -107,11 +107,44 @@ impl LibraryModel {
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
+    /// chat | image | video | speech | compare
+    #[serde(default = "default_session_kind")]
+    pub kind: String,
     pub title: String,
     pub model_id: Option<String>,
     pub system_prompt: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+fn default_session_kind() -> String {
+    "chat".into()
+}
+
+/// A session found by search, with the matching piece of text.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub chat: Chat,
+    pub snippet: Option<String>,
+}
+
+fn snippet_around(text: &str, needle_lower: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let pos = lower.find(needle_lower)?;
+    // Work in chars so we never cut a multi-byte character.
+    let char_pos = lower[..pos].chars().count();
+    let chars: Vec<char> = text.chars().collect();
+    let start = char_pos.saturating_sub(40);
+    let end = (char_pos + needle_lower.chars().count() + 80).min(chars.len());
+    let mut s: String = chars[start..end].iter().collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    if start > 0 {
+        s.insert(0, '…');
+    }
+    if end < chars.len() {
+        s.push('…');
+    }
+    Some(s)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,6 +158,12 @@ pub struct ChatMessage {
     pub images: Vec<String>,
     #[serde(default)]
     pub stats: Option<Value>,
+    /// Files the user attached (start image, audio file…).
+    #[serde(default)]
+    pub files: Vec<PathBuf>,
+    /// Files produced by the model (images, videos, transcripts).
+    #[serde(default)]
+    pub outputs: Vec<PathBuf>,
     pub created_at: String,
 }
 
@@ -288,11 +327,43 @@ impl Library {
         Ok(serde_json::from_str(&d.ok_or_else(|| AppError::NotFound(format!("chat {id}")))?)?)
     }
 
-    pub fn delete_chat(&self, id: &str) -> AppResult<()> {
+    /// Delete a session; with `delete_files`, also the images / videos / transcripts it produced.
+    pub fn delete_chat(&self, id: &str, delete_files: bool) -> AppResult<()> {
+        if delete_files {
+            for m in self.messages(id)? {
+                for p in m.outputs {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
         let conn = self.conn();
         conn.execute("DELETE FROM messages WHERE chat_id=?1", [id])?;
         conn.execute("DELETE FROM chats WHERE id=?1", [id])?;
         Ok(())
+    }
+
+    /// Sessions whose title or messages contain `query` (case-insensitive), newest first.
+    pub fn search_chats(&self, query: &str, limit: usize) -> AppResult<Vec<SearchHit>> {
+        let needle = query.trim().to_lowercase();
+        let chats = self.list_chats()?;
+        if needle.is_empty() {
+            return Ok(chats.into_iter().take(limit).map(|chat| SearchHit { chat, snippet: None }).collect());
+        }
+        let mut hits = Vec::new();
+        for chat in chats {
+            if hits.len() >= limit {
+                break;
+            }
+            if chat.title.to_lowercase().contains(&needle) {
+                hits.push(SearchHit { chat, snippet: None });
+                continue;
+            }
+            let snippet = self.messages(&chat.id)?.iter().find_map(|m| snippet_around(&m.content, &needle));
+            if snippet.is_some() {
+                hits.push(SearchHit { chat, snippet });
+            }
+        }
+        Ok(hits)
     }
 
     pub fn messages(&self, chat_id: &str) -> AppResult<Vec<ChatMessage>> {
@@ -728,15 +799,15 @@ mod tests {
         lib.delete_model("a", false).unwrap();
         assert!(lib.list_models().unwrap().is_empty());
 
-        let chat = Chat { id: "c".into(), title: "t".into(), model_id: None, system_prompt: None, created_at: now(), updated_at: now() };
+        let chat = Chat { id: "c".into(), kind: "chat".into(), title: "t".into(), model_id: None, system_prompt: None, created_at: now(), updated_at: now() };
         lib.save_chat(&chat).unwrap();
         for (i, role) in ["user", "assistant", "user"].iter().enumerate() {
-            lib.add_message(&ChatMessage { id: format!("m{i}"), chat_id: "c".into(), role: role.to_string(), content: "x".into(), images: vec![], stats: None, created_at: format!("2026-01-01T00:00:0{i}Z") }).unwrap();
+            lib.add_message(&ChatMessage { id: format!("m{i}"), chat_id: "c".into(), role: role.to_string(), content: "x".into(), images: vec![], stats: None, files: vec![], outputs: vec![], created_at: format!("2026-01-01T00:00:0{i}Z") }).unwrap();
         }
         assert_eq!(lib.messages("c").unwrap().len(), 3);
         lib.delete_messages_from("c", "m1").unwrap();
         assert_eq!(lib.messages("c").unwrap().len(), 1);
-        lib.delete_chat("c").unwrap();
+        lib.delete_chat("c", false).unwrap();
         assert!(lib.list_chats().unwrap().is_empty());
     }
 
@@ -752,5 +823,25 @@ mod tests {
         assert_eq!(m.quant.as_deref(), Some("Q4_K_M"));
         assert_eq!(m.gguf.unwrap().block_count, Some(28));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[test]
+    fn snippet_is_char_safe() {
+        let s = snippet_around("Привет, это длинный текст про квантизацию моделей GGUF и не только", "квантизац").unwrap();
+        assert!(s.contains("квантизацию"));
+        assert!(snippet_around("abc", "zzz").is_none());
+    }
+
+    #[test]
+    fn old_chats_default_to_chat_kind() {
+        let c: Chat = serde_json::from_str(r#"{"id":"1","title":"t","modelId":null,"systemPrompt":null,"createdAt":"","updatedAt":""}"#).unwrap();
+        assert_eq!(c.kind, "chat");
+        let m: ChatMessage = serde_json::from_str(r#"{"id":"1","chatId":"1","role":"user","content":"x","createdAt":""}"#).unwrap();
+        assert!(m.outputs.is_empty() && m.files.is_empty());
     }
 }

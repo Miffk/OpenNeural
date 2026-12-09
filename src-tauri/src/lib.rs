@@ -72,6 +72,7 @@ pub fn run() {
             commands::list_chats,
             commands::get_messages,
             commands::delete_chat,
+            commands::search_chats,
             commands::update_chat,
             commands::truncate_chat,
             commands::chat_send,

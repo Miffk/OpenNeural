@@ -67,6 +67,15 @@ pub struct GenProgress {
     pub step: u32,
     pub total: u32,
     pub speed: Option<String>,
+    /// Live preview of the image being sampled (`data:image/png;base64,…`), stage = "preview".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+}
+
+impl GenProgress {
+    fn new(stage: &str, step: u32, total: u32, speed: Option<String>) -> Self {
+        GenProgress { stage: stage.into(), step, total, speed, preview: None }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,17 +94,17 @@ pub fn parse_progress(line: &str) -> Option<GenProgress> {
     if let Some(c) = STEP_RE.captures(line) {
         let speed = c[3].replace(' ', "");
         let stage = if speed.ends_with("MB/s") || speed.ends_with("GB/s") { "loading" } else { "sampling" };
-        return Some(GenProgress { stage: stage.into(), step: c[1].parse().ok()?, total: c[2].parse().ok()?, speed: Some(speed) });
+        return Some(GenProgress::new(stage, c[1].parse().ok()?, c[2].parse().ok()?, Some(speed)));
     }
     let l = line.to_lowercase();
     if l.contains("decoding") || l.contains("decode_first_stage") || l.contains("vae decode") {
-        return Some(GenProgress { stage: "decoding".into(), step: 0, total: 0, speed: None });
+        return Some(GenProgress::new("decoding", 0, 0, None));
     }
     if l.contains("save result") || l.contains("saving") {
-        return Some(GenProgress { stage: "saving".into(), step: 0, total: 0, speed: None });
+        return Some(GenProgress::new("saving", 0, 0, None));
     }
     if l.contains("loading") && l.contains("model") {
-        return Some(GenProgress { stage: "loading".into(), step: 0, total: 0, speed: None });
+        return Some(GenProgress::new("loading", 0, 0, None));
     }
     None
 }
@@ -183,11 +192,48 @@ fn collect_outputs(out: &Path, batch: u32) -> Vec<PathBuf> {
     v
 }
 
+static PREVIEW_SUPPORT: Lazy<std::sync::Mutex<std::collections::HashMap<PathBuf, bool>>> = Lazy::new(Default::default);
+
+/// Whether this `sd-cli` build can write live previews (`--preview`). The answer is cached per executable.
+pub async fn supports_preview(exe: &Path) -> bool {
+    if let Some(v) = PREVIEW_SUPPORT.lock().unwrap().get(exe) {
+        return *v;
+    }
+    let mut cmd = engines::command(exe);
+    cmd.arg("--help").stdout(Stdio::piped()).stderr(Stdio::piped());
+    let ok = match tokio::time::timeout(std::time::Duration::from_secs(10), cmd.output()).await {
+        Ok(Ok(out)) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            text.contains("--preview-path")
+        }
+        _ => false,
+    };
+    PREVIEW_SUPPORT.lock().unwrap().insert(exe.to_path_buf(), ok);
+    ok
+}
+
+fn read_preview(path: &Path, last: &mut Option<std::time::SystemTime>) -> Option<String> {
+    use base64::Engine;
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    if *last == Some(modified) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    // Skip files that are still being written (PNG ends with the IEND chunk).
+    if bytes.len() < 64 || !bytes.ends_with(&[0xAE, 0x42, 0x60, 0x82]) {
+        return None;
+    }
+    *last = Some(modified);
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn generate<F: FnMut(GenProgress) + Send>(
     exe: &Path,
     pipeline: &Pipeline,
     req: &GenRequest,
     out_dir: &Path,
+    preview: Option<PathBuf>,
     threads: u32,
     cancel: CancellationToken,
     mut progress: F,
@@ -198,7 +244,12 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if req.mode == GenMode::Video { "webm" } else { "png" };
     let out = out_dir.join(format!("{}-{stamp}-{seed}.{ext}", if req.mode == GenMode::Video { "video" } else { "image" }));
-    let args = build_args(pipeline, req, &out, seed, threads)?;
+    let mut args = build_args(pipeline, req, &out, seed, threads)?;
+    if let Some(p) = &preview {
+        let _ = std::fs::remove_file(p);
+        // "proj" is a cheap latent projection: no extra model and almost no slowdown.
+        args.extend(["--preview".into(), "proj".into(), "--preview-path".into(), p.to_string_lossy().into_owned()]);
+    }
     let command = format!("{} {}", exe.display(), args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" "));
     log::info!("{command}");
     let mut cmd = engines::command(exe);
@@ -239,9 +290,16 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
         });
     }
     drop(tx);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
+    let mut last_preview = None;
     let status = loop {
         tokio::select! {
             p = rx.recv() => if let Some(p) = p { progress(p) },
+            _ = tick.tick(), if preview.is_some() => {
+                if let Some(data) = preview.as_deref().and_then(|p| read_preview(p, &mut last_preview)) {
+                    progress(GenProgress { preview: Some(data), ..GenProgress::new("preview", 0, 0, None) });
+                }
+            }
             s = child.wait() => break s?,
             _ = cancel.cancelled() => {
                 let _ = child.kill().await;
@@ -250,6 +308,9 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
             }
         }
     };
+    if let Some(p) = &preview {
+        let _ = std::fs::remove_file(p);
+    }
     if !status.success() {
         return Err(AppError::msg(format!("sd-cli failed ({status}):\n{}", log.tail(20))));
     }

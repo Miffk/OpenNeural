@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
+pub const SESSIONS_CHANGED: &str = "sessions-changed";
 pub const LIBRARY_CHANGED: &str = "library-changed";
 pub const ENGINES_CHANGED: &str = "engines-changed";
 

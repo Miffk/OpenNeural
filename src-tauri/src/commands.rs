@@ -1,6 +1,6 @@
 //! Tauri commands invoked from the frontend.
 
-use crate::app::{AppState, LIBRARY_CHANGED};
+use crate::app::{AppState, LIBRARY_CHANGED, SESSIONS_CHANGED};
 use crate::catalog::{self, CatalogView, ModelRegistration, CATALOG};
 use crate::downloader::{DownloadFile, DownloadJob, JobPurpose};
 use crate::engines::{self, EngineStatus};
@@ -521,8 +521,50 @@ pub fn get_messages(state: S<'_>, chat_id: String) -> AppResult<Vec<ChatMessage>
 }
 
 #[tauri::command]
-pub fn delete_chat(state: S<'_>, chat_id: String) -> AppResult<()> {
-    state.library.delete_chat(&chat_id)
+pub fn delete_chat(state: S<'_>, chat_id: String, delete_files: Option<bool>) -> AppResult<()> {
+    state.library.delete_chat(&chat_id, delete_files.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn search_chats(state: S<'_>, query: String) -> AppResult<Vec<library::SearchHit>> {
+    state.library.search_chats(&query, 100)
+}
+
+/// Open an existing session or start a new one of `kind`, and mark it as just used.
+fn open_session(state: &AppState, chat_id: Option<&str>, kind: &str, title: &str, model_id: Option<&str>) -> AppResult<Chat> {
+    let now = library::now();
+    let mut chat = match chat_id {
+        Some(id) => state.library.get_chat(id)?,
+        None => Chat {
+            id: library::new_id(),
+            kind: kind.into(),
+            title: title_from(title),
+            model_id: None,
+            system_prompt: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+        },
+    };
+    if let Some(m) = model_id {
+        chat.model_id = Some(m.into());
+    }
+    chat.updated_at = now;
+    state.library.save_chat(&chat)?;
+    Ok(chat)
+}
+
+fn message(chat_id: &str, role: &str, content: String) -> ChatMessage {
+    ChatMessage {
+        id: library::new_id(),
+        chat_id: chat_id.into(),
+        role: role.into(),
+        content,
+        images: vec![],
+        stats: None,
+        files: vec![],
+        outputs: vec![],
+        created_at: library::now(),
+    }
 }
 
 #[tauri::command]
@@ -569,7 +611,7 @@ fn title_from(text: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn chat_send(state: S<'_>, request: ChatRequest, on_event: Channel<ChatEvent>) -> AppResult<ChatResponse> {
+pub async fn chat_send(app: AppHandle, state: S<'_>, request: ChatRequest, on_event: Channel<ChatEvent>) -> AppResult<ChatResponse> {
     let model = state.library.get_model(&request.model_id)?;
     // Make sure the right model is running.
     let loaded = state.llm.status().await;
@@ -578,36 +620,19 @@ pub async fn chat_send(state: S<'_>, request: ChatRequest, on_event: Channel<Cha
         let opts = state.llm_options(&model, None, None).await;
         state.llm.load(&exe, &model, opts).await?;
     }
-    let now = library::now();
-    let mut chat = match &request.chat_id {
-        Some(id) => state.library.get_chat(id)?,
-        None => Chat {
-            id: library::new_id(),
-            title: title_from(&request.content),
-            model_id: Some(model.id.clone()),
-            system_prompt: request.system_prompt.clone().or(model.settings.system_prompt.clone()),
-            created_at: now.clone(),
-            updated_at: now.clone(),
-        },
-    };
+    let mut chat = open_session(&state, request.chat_id.as_deref(), "chat", &request.content, Some(&model.id))?;
+    if request.chat_id.is_none() {
+        chat.system_prompt = model.settings.system_prompt.clone();
+    }
     if request.system_prompt.is_some() {
         chat.system_prompt = request.system_prompt.clone();
     }
-    chat.model_id = Some(model.id.clone());
-    chat.updated_at = now.clone();
     state.library.save_chat(&chat)?;
 
     if !request.content.is_empty() || !request.images.is_empty() {
-        state.library.add_message(&ChatMessage {
-            id: library::new_id(),
-            chat_id: chat.id.clone(),
-            role: "user".into(),
-            content: request.content.clone(),
-            images: request.images.clone(),
-            stats: None,
-            created_at: now,
-        })?;
+        state.library.add_message(&ChatMessage { images: request.images.clone(), ..message(&chat.id, "user", request.content.clone()) })?;
     }
+    let _ = app.emit(SESSIONS_CHANGED, ());
     let history = state.library.messages(&chat.id)?;
     let mut turns: Vec<ChatTurn> = Vec::new();
     if let Some(sp) = chat.system_prompt.as_ref().filter(|s| !s.trim().is_empty()) {
@@ -632,16 +657,9 @@ pub async fn chat_send(state: S<'_>, request: ChatRequest, on_event: Channel<Cha
             return Err(e);
         }
     };
-    let assistant = ChatMessage {
-        id: library::new_id(),
-        chat_id: chat.id.clone(),
-        role: "assistant".into(),
-        content,
-        images: vec![],
-        stats: Some(json!({"reasoning": reasoning, "stats": stats, "model": model.name})),
-        created_at: library::now(),
-    };
+    let assistant = ChatMessage { stats: Some(json!({"reasoning": reasoning, "stats": stats, "model": model.name})), ..message(&chat.id, "assistant", content) };
     state.library.add_message(&assistant)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
     Ok(ChatResponse { chat, assistant })
 }
 
@@ -652,45 +670,71 @@ pub fn chat_stop(state: S<'_>) {
 
 // ======================= images / video =======================
 
+/// A turn in a session: the session (updated) and the reply message.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionReply {
+    pub chat: Chat,
+    pub message: ChatMessage,
+}
+
+/// Where `sd-cli` should write live previews, if this build supports them.
+async fn preview_path(state: &AppState, exe: &std::path::Path, mode: GenMode) -> Option<PathBuf> {
+    if mode != GenMode::Image || !diffusion::supports_preview(exe).await {
+        return None;
+    }
+    let dir = state.paths.tmp_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(format!("preview-{}.png", library::new_id())))
+}
+
 #[tauri::command]
-pub async fn generate_media(app: AppHandle, state: S<'_>, model_id: String, request: GenRequest, on_progress: Channel<GenProgress>) -> AppResult<Vec<HistoryItem>> {
+pub async fn generate_media(
+    app: AppHandle,
+    state: S<'_>,
+    model_id: String,
+    request: GenRequest,
+    chat_id: Option<String>,
+    on_progress: Channel<GenProgress>,
+) -> AppResult<SessionReply> {
     let model = state.library.get_model(&model_id)?;
     let pipeline = model.pipeline.clone().ok_or_else(|| AppError::msg("This model has no image/video pipeline"))?;
     let exe = state.engine_exe(EngineKind::Diffusion)?;
     let _guard = state.diffusion_lock.try_lock().map_err(|_| AppError::msg("Another generation is already running"))?;
+    let video = request.mode == GenMode::Video;
+    let chat = open_session(&state, chat_id.as_deref(), if video { "video" } else { "image" }, &request.prompt, Some(&model.id))?;
+    let mut user = message(&chat.id, "user", request.prompt.clone());
+    user.files = request.init_image.iter().map(PathBuf::from).collect();
+    user.stats = Some(json!({"request": request}));
+    state.library.add_message(&user)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
+
     // Free VRAM held by a loaded LLM.
     if state.llm.status().await.is_some() {
         state.llm.unload().await;
     }
     let cancel = CancellationToken::new();
     *state.gen_cancel.lock().unwrap() = Some(cancel.clone());
-    let sub = if request.mode == GenMode::Video { "videos" } else { "images" };
-    let out_dir = state.outputs_dir().join(sub);
+    let out_dir = state.outputs_dir().join(if video { "videos" } else { "images" });
     let threads = state.threads().await;
-    let res = diffusion::generate(&exe, &pipeline, &request, &out_dir, threads, cancel, |p| {
+    let preview = preview_path(&state, &exe, request.mode).await;
+    let res = diffusion::generate(&exe, &pipeline, &request, &out_dir, preview, threads, cancel, |p| {
         let _ = on_progress.send(p);
     })
     .await;
     *state.gen_cancel.lock().unwrap() = None;
-    let res = res?;
-    let _ = state.library.touch_model(&model_id);
-    let mut items = Vec::new();
-    for out in &res.outputs {
-        let item = HistoryItem {
-            id: library::new_id(),
-            kind: if request.mode == GenMode::Video { "video".into() } else { "image".into() },
-            model_id: Some(model.id.clone()),
-            model_name: Some(model.name.clone()),
-            prompt: request.prompt.clone(),
-            output_path: Some(out.clone()),
-            params: json!({"request": request, "seed": res.seed, "elapsedSecs": res.elapsed_secs, "command": res.command}),
-            created_at: library::now(),
-        };
-        state.library.add_history(&item)?;
-        items.push(item);
+    let mut reply = message(&chat.id, "assistant", String::new());
+    match res {
+        Ok(r) => {
+            let _ = state.library.touch_model(&model_id);
+            reply.outputs = r.outputs;
+            reply.stats = Some(json!({"model": model.name, "request": request, "seed": r.seed, "elapsedSecs": r.elapsed_secs, "command": r.command}));
+        }
+        Err(e) => reply.stats = Some(json!({"model": model.name, "error": e.to_string(), "cancelled": matches!(e, AppError::Cancelled)})),
     }
-    let _ = app.emit("history-changed", ());
-    Ok(items)
+    state.library.add_message(&reply)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
+    Ok(SessionReply { chat, message: reply })
 }
 
 #[tauri::command]
@@ -712,20 +756,29 @@ pub fn delete_history(state: S<'_>, id: String, delete_file: bool) -> AppResult<
 
 // ======================= speech =======================
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TranscribeResponse {
-    pub transcript: Transcript,
-    pub item: HistoryItem,
-}
-
 #[tauri::command]
-pub async fn transcribe(state: S<'_>, model_id: String, audio_path: PathBuf, options: TranscribeOptions, on_progress: Channel<u32>) -> AppResult<TranscribeResponse> {
+pub async fn transcribe(
+    app: AppHandle,
+    state: S<'_>,
+    model_id: String,
+    audio_path: PathBuf,
+    options: TranscribeOptions,
+    chat_id: Option<String>,
+    on_progress: Channel<u32>,
+) -> AppResult<SessionReply> {
     let model = state.library.get_model(&model_id)?;
     if model.kind != ModelKind::Speech {
         return Err(AppError::msg("This model is not a speech recognition model"));
     }
     let exe = state.engine_exe(EngineKind::Whisper)?;
+    let file_name = audio_path.file_name().and_then(|s| s.to_str()).unwrap_or("audio").to_string();
+    let chat = open_session(&state, chat_id.as_deref(), "speech", &file_name, Some(&model.id))?;
+    let mut user = message(&chat.id, "user", file_name);
+    user.files = vec![audio_path.clone()];
+    user.stats = Some(json!({"options": options}));
+    state.library.add_message(&user)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
+
     let cancel = CancellationToken::new();
     *state.stt_cancel.lock().unwrap() = Some(cancel.clone());
     let mut opts = options;
@@ -738,24 +791,24 @@ pub async fn transcribe(state: S<'_>, model_id: String, audio_path: PathBuf, opt
     })
     .await;
     *state.stt_cancel.lock().unwrap() = None;
-    let transcript = res?;
-    let out_dir = state.outputs_dir().join("transcripts");
-    std::fs::create_dir_all(&out_dir)?;
-    let stem = audio_path.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
-    let out = out_dir.join(format!("{stem}-{}.txt", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-    std::fs::write(&out, whisper::render(&transcript, "txt"))?;
-    let item = HistoryItem {
-        id: library::new_id(),
-        kind: "transcript".into(),
-        model_id: Some(model.id.clone()),
-        model_name: Some(model.name.clone()),
-        prompt: audio_path.to_string_lossy().into_owned(),
-        output_path: Some(out),
-        params: json!({"transcript": transcript, "options": opts}),
-        created_at: library::now(),
-    };
-    state.library.add_history(&item)?;
-    Ok(TranscribeResponse { transcript, item })
+    let mut reply = message(&chat.id, "assistant", String::new());
+    match res {
+        Ok(transcript) => {
+            let out_dir = state.outputs_dir().join("transcripts");
+            std::fs::create_dir_all(&out_dir)?;
+            let stem = audio_path.file_stem().and_then(|s| s.to_str()).unwrap_or("audio");
+            let out = out_dir.join(format!("{stem}-{}.txt", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+            std::fs::write(&out, whisper::render(&transcript, "txt"))?;
+            let _ = state.library.touch_model(&model_id);
+            reply.content = transcript.text.clone();
+            reply.outputs = vec![out];
+            reply.stats = Some(json!({"model": model.name, "transcript": transcript}));
+        }
+        Err(e) => reply.stats = Some(json!({"model": model.name, "error": e.to_string(), "cancelled": matches!(e, AppError::Cancelled)})),
+    }
+    state.library.add_message(&reply)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
+    Ok(SessionReply { chat, message: reply })
 }
 
 #[tauri::command]
@@ -799,6 +852,8 @@ pub struct CompareResult {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmCompareRequest {
+    #[serde(default)]
+    pub chat_id: Option<String>,
     pub model_ids: Vec<String>,
     pub prompt: String,
     pub system_prompt: Option<String>,
@@ -806,8 +861,12 @@ pub struct LlmCompareRequest {
 }
 
 #[tauri::command]
-pub async fn compare_llms(state: S<'_>, request: LlmCompareRequest, on_event: Channel<CompareEvent>) -> AppResult<Vec<CompareResult>> {
+pub async fn compare_llms(app: AppHandle, state: S<'_>, request: LlmCompareRequest, on_event: Channel<CompareEvent>) -> AppResult<SessionReply> {
     let exe = state.engine_exe(EngineKind::Llama)?;
+    let chat = open_session(&state, request.chat_id.as_deref(), "compare", &request.prompt, None)?;
+    let user = ChatMessage { stats: Some(json!({"mode": "llm", "modelIds": request.model_ids})), ..message(&chat.id, "user", request.prompt.clone()) };
+    state.library.add_message(&user)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
     let cancel = CancellationToken::new();
     *state.compare_cancel.lock().unwrap() = Some(cancel.clone());
     let mut results = Vec::new();
@@ -856,20 +915,29 @@ pub async fn compare_llms(state: S<'_>, request: LlmCompareRequest, on_event: Ch
         results.push(r);
     }
     *state.compare_cancel.lock().unwrap() = None;
-    Ok(results)
+    finish_compare(&app, &state, &chat, "llm", results)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaCompareRequest {
+    #[serde(default)]
+    pub chat_id: Option<String>,
     pub model_ids: Vec<String>,
     pub request: GenRequest,
 }
 
 #[tauri::command]
-pub async fn compare_media(state: S<'_>, request: MediaCompareRequest, on_event: Channel<CompareEvent>) -> AppResult<Vec<CompareResult>> {
+pub async fn compare_media(app: AppHandle, state: S<'_>, request: MediaCompareRequest, on_event: Channel<CompareEvent>) -> AppResult<SessionReply> {
     let exe = state.engine_exe(EngineKind::Diffusion)?;
     let _guard = state.diffusion_lock.try_lock().map_err(|_| AppError::msg("Another generation is already running"))?;
+    let chat = open_session(&state, request.chat_id.as_deref(), "compare", &request.request.prompt, None)?;
+    let user = ChatMessage {
+        stats: Some(json!({"mode": "image", "modelIds": request.model_ids, "request": request.request})),
+        ..message(&chat.id, "user", request.request.prompt.clone())
+    };
+    state.library.add_message(&user)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
     state.llm.unload().await;
     let cancel = CancellationToken::new();
     *state.compare_cancel.lock().unwrap() = Some(cancel.clone());
@@ -891,7 +959,8 @@ pub async fn compare_media(state: S<'_>, request: MediaCompareRequest, on_event:
             r.model_name = m.name.clone();
             let p = m.pipeline.clone().ok_or_else(|| AppError::msg("No pipeline"))?;
             let _ = on_event.send(CompareEvent::Loading { index });
-            let g = diffusion::generate(&exe, &p, &req, &out_dir, threads, cancel.child_token(), |progress| {
+            let preview = preview_path(&state, &exe, req.mode).await;
+            let g = diffusion::generate(&exe, &p, &req, &out_dir, preview, threads, cancel.child_token(), |progress| {
                 let _ = on_event.send(CompareEvent::Progress { index, progress });
             })
             .await?;
@@ -912,7 +981,16 @@ pub async fn compare_media(state: S<'_>, request: MediaCompareRequest, on_event:
         results.push(r);
     }
     *state.compare_cancel.lock().unwrap() = None;
-    Ok(results)
+    finish_compare(&app, &state, &chat, "image", results)
+}
+
+fn finish_compare(app: &AppHandle, state: &AppState, chat: &Chat, mode: &str, results: Vec<CompareResult>) -> AppResult<SessionReply> {
+    let mut reply = message(&chat.id, "assistant", String::new());
+    reply.outputs = results.iter().flat_map(|r| r.outputs.clone()).collect();
+    reply.stats = Some(json!({"mode": mode, "results": results}));
+    state.library.add_message(&reply)?;
+    let _ = app.emit(SESSIONS_CHANGED, ());
+    Ok(SessionReply { chat: chat.clone(), message: reply })
 }
 
 #[tauri::command]
