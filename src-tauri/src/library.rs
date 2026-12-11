@@ -462,9 +462,15 @@ pub fn classify(path: &Path) -> AppResult<Classified> {
         let meta = gguf::read_file(path).ok();
         let arch = meta.as_ref().and_then(|m| m.architecture.clone()).unwrap_or_default();
         let (kind, role) = if meta.as_ref().is_some_and(|m| m.is_diffusion()) {
-            let video = matches!(arch.as_str(), "wan" | "ltxv" | "hyvid");
+            let video = matches!(arch.as_str(), "wan" | "ltxv" | "hyvid") || hint.contains("wan2") || hint.contains("ltx");
             let role = if hint.contains("high_noise") || hint.contains("highnoise") { ComponentRole::HighNoiseDiffusionModel } else { ComponentRole::DiffusionModel };
-            (if video { ModelKind::Video } else { ModelKind::Image }, Some(role))
+            // Without a known architecture, stable-diffusion.cpp conversions of VAEs and
+            // text encoders look the same: tell them apart by the file name.
+            let component = if gguf::is_diffusion_arch(&arch) { None } else { models::guess_role(&hint) };
+            match component {
+                Some(r @ (ComponentRole::Vae | ComponentRole::ClipL | ComponentRole::ClipG | ComponentRole::T5xxl | ComponentRole::Llm | ComponentRole::ClipVision)) => (ModelKind::Component, Some(r)),
+                _ => (if video { ModelKind::Video } else { ModelKind::Image }, Some(role)),
+            }
         } else if arch == "t5" || arch == "t5encoder" || hint.contains("umt5") || hint.contains("t5xxl") || hint.contains("t5-v1_1") {
             (ModelKind::Component, Some(ComponentRole::T5xxl))
         } else if arch == "clip" || models::is_mmproj(&hint) {
@@ -757,6 +763,36 @@ mod tests {
         assert_eq!(m.kind, ModelKind::Llm);
         assert_eq!(m.quant.as_deref(), Some("Q4_K_M"));
         assert_eq!(m.gguf.unwrap().block_count, Some(28));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn diffusion_gguf_detection() {
+        use crate::gguf::tests::*;
+        let dir = std::env::temp_dir().join(format!("on-test-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let classify_bytes = |name: &str, kv: &[(&str, u32, Vec<u8>)]| {
+            let p = dir.join(name);
+            std::fs::write(&p, build_gguf(kv)).unwrap();
+            let c = classify(&p).unwrap();
+            (c.kind, c.role)
+        };
+        // ComfyUI-GGUF conversion: an architecture llama.cpp does not know.
+        let k = classify_bytes("Ideogram-4.6-dev-Q4_K_S.gguf", &[("general.architecture", 8, s("ideogram")), ("general.file_type", 4, u32v(14))]);
+        assert_eq!(k, (ModelKind::Image, Some(ComponentRole::DiffusionModel)));
+        let k = classify_bytes("NewModel-Q4_K_S.gguf", &[("general.architecture", 8, s("brand_new_dit"))]);
+        assert_eq!(k, (ModelKind::Image, Some(ComponentRole::DiffusionModel)));
+        // stable-diffusion.cpp conversions name no architecture.
+        let k = classify_bytes("ideogram_4.6-Q4_K_M.gguf", &[("converter.name", 8, s("stable-diffusion.cpp"))]);
+        assert_eq!(k, (ModelKind::Image, Some(ComponentRole::DiffusionModel)));
+        let k = classify_bytes("wan_2.1_vae-f16.gguf", &[("converter.name", 8, s("stable-diffusion.cpp"))]);
+        assert_eq!(k, (ModelKind::Component, Some(ComponentRole::Vae)));
+        // A language model of an architecture missing from every list stays a language model.
+        let k = classify_bytes(
+            "Future-LM-Q4_K_M.gguf",
+            &[("general.architecture", 8, s("future_lm")), ("future_lm.block_count", 4, u32v(32)), ("future_lm.context_length", 4, u32v(32768)), ("tokenizer.ggml.model", 8, s("gpt2"))],
+        );
+        assert_eq!(k, (ModelKind::Llm, None));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

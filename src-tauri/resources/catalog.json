@@ -409,6 +409,46 @@
    }
   },
   {
+   "id": "ideogram-4.6-dev",
+   "kind": "image",
+   "name": "Ideogram 4.6 dev (Q4_K_M)",
+   "tags": [
+    "quality",
+    "text"
+   ],
+   "desc": {
+    "en": "Excellent text and layout rendering, takes plain or JSON prompts, 12 steps. Non-commercial license.",
+    "ru": "Отлично рисует текст и вёрстку, понимает обычные и JSON-промпты, 12 шагов. Лицензия только для некоммерческого использования."
+   },
+   "files": [
+    {
+     "repo": "leejet/Ideogram-4.6-dev-GGUF",
+     "path": "ideogram_4.6-Q4_K_M.gguf",
+     "size": 5808999520,
+     "role": "diffusion_model"
+    },
+    {
+     "repo": "Comfy-Org/Flux-2-Dev",
+     "path": "split_files/vae/flux2-vae.safetensors",
+     "size": 336213556,
+     "role": "vae"
+    },
+    {
+     "repo": "unsloth/Qwen3-VL-8B-Instruct-GGUF",
+     "path": "Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
+     "size": 5027785568,
+     "role": "llm"
+    }
+   ],
+   "defaults": {
+    "steps": 12,
+    "cfgScale": 1.0,
+    "width": 1024,
+    "height": 1024,
+    "sampler": "euler"
+   }
+  },
+  {
    "id": "wan2.1-t2v-1.3b",
    "kind": "video",
    "name": "Wan 2.1 T2V 1.3B",
