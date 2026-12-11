@@ -179,6 +179,13 @@ pub fn build_args(pipeline: &Pipeline, req: &GenRequest, out: &Path, seed: i64, 
 }
 
 /// Output files written by sd-cli for a given `-o` path (batches add suffixes).
+static SAVED_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([1-9]\d*)/\d+ images saved|save result video to '").unwrap());
+
+/// Whether sd-cli's log says it wrote at least one result.
+fn results_saved(lines: &[String]) -> bool {
+    lines.iter().any(|l| SAVED_RE.is_match(l))
+}
+
 fn collect_outputs(out: &Path, batch: u32) -> Vec<PathBuf> {
     if out.exists() && batch <= 1 {
         return vec![out.to_path_buf()];
@@ -317,9 +324,6 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     if let Some(p) = &preview {
         let _ = std::fs::remove_file(p);
     }
-    if !status.success() {
-        return Err(AppError::msg(format!("sd-cli failed ({status}):\n{}", log.tail(20))));
-    }
     let mut outputs = collect_outputs(&out, req.batch);
     if outputs.is_empty() && req.mode == GenMode::Video {
         // Older builds ignore the extension and write .avi
@@ -327,6 +331,14 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
         if avi.exists() {
             outputs.push(avi);
         }
+    }
+    if !status.success() {
+        // Some builds crash while shutting down (seen with Vulkan) after the result
+        // was written: keep what sd-cli reported as saved.
+        if outputs.is_empty() || !results_saved(&log.all()) {
+            return Err(AppError::msg(format!("sd-cli failed ({status}):\n{}", log.tail(20))));
+        }
+        log::warn!("sd-cli exited with {status} after saving its results");
     }
     if outputs.is_empty() {
         return Err(AppError::msg(format!("sd-cli finished but produced no file:\n{}", log.tail(20))));
@@ -347,6 +359,15 @@ mod tests {
         let p = parse_progress("|===| 3/4 - 2.50s/it 00:02").unwrap();
         assert_eq!(p.speed.as_deref(), Some("2.50s/it"));
         assert!(parse_progress("random log line").is_none());
+    }
+
+    #[test]
+    fn saved_results_in_log() {
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(results_saved(&lines(&["[I] save result image 0 to 'a.png' (success) --- main.cpp:480", "[I] 1/1 images saved --- main.cpp:556"])));
+        assert!(results_saved(&lines(&["[I] save result video to 'a.webm' --- main.cpp:530"])));
+        assert!(!results_saved(&lines(&["[I] 0/1 images saved --- main.cpp:556"])));
+        assert!(!results_saved(&lines(&["[I] sample completed in 28.84 s"])));
     }
 
     #[test]
