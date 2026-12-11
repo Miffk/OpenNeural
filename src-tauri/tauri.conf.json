@@ -77,7 +77,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJERUNDMTVCMTdGRDBGOEEKUldTS0QvMFhXOEhzdmI3WTljOUovZG5OMjAxT1h2NVpacUxhWWh5bVFIckgxeUptU3c4Sy91YW4K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1REMzODczNjA3NzhDMDMKUldRRGpIZGdjempjeFY5WFBTaGE0bWF3RnNlRTNDdXYzRHRkTWpVbGNUV3laaGVIbTRrL1ZxRUQK",
       "endpoints": [
         "https://github.com/Miffk/OpenNeural/releases/latest/download/latest.json"
       ],
