@@ -15,7 +15,7 @@ A desktop app for Windows and Linux that runs neural networks locally: language 
 - **Speech to text**: Whisper with GPU acceleration, translation to English, export to TXT, SRT and VTT.
 - **Model comparison**: one prompt on several models, answers and speed side by side.
 - **Library**: import files, scan folders, and reuse models already downloaded by LM Studio, Ollama and the Hugging Face cache. Each model can have its own settings.
-- **Sessions**: chats, images, video, speech and comparisons share one Recent list with search (Ctrl+K). A new session (Ctrl+N) opens a screen to pick the mode and model; the prompt box is always at the bottom.
+- **Sessions**: chats, images, video, speech and comparisons share one Recent list with search (Ctrl+K). A new session (Ctrl+N) opens a screen to pick the mode and model; the prompt box is always at the bottom. Drop an audio file, a start image or a picture for a vision model onto the window to attach it.
 - **Self-update** for the app and its engines, see [below](#updates).
 - **UI** in 9 languages: English, Russian, Ukrainian, German, French, Spanish, Portuguese, Chinese and Japanese. The system language is used by default. Light, dark and system themes.
 

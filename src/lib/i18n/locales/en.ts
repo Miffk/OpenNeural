@@ -381,6 +381,11 @@ const en = {
   "update.manual": "Download from GitHub",
   "update.auto": "Check for updates automatically",
   "update.hint": "Updates are signed and installed from the official releases page:",
+  "session.retry": "Retry",
+  "composer.dropAudio": "Drop an audio or video file to transcribe.",
+  "composer.dropImage": "Drop an image file (PNG, JPEG, WebP).",
+  "composer.dropAudioHere": "Drop the file to transcribe it",
+  "composer.dropImageHere": "Drop the image here",
 };
 
 export default en;

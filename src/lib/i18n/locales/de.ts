@@ -186,6 +186,11 @@ const de: Messages = {
   "update.manual": "Von GitHub herunterladen",
   "update.auto": "Automatisch nach Updates suchen",
   "update.hint": "Updates sind signiert und werden von der offiziellen Release-Seite installiert:",
+  "session.retry": "Erneut versuchen",
+  "composer.dropAudio": "Ziehen Sie eine Audio- oder Videodatei zum Transkribieren hierher.",
+  "composer.dropImage": "Ziehen Sie eine Bilddatei hierher (PNG, JPEG, WebP).",
+  "composer.dropAudioHere": "Datei loslassen, um sie zu transkribieren",
+  "composer.dropImageHere": "Bild hier ablegen",
 };
 
 export default de;

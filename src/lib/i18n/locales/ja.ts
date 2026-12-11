@@ -186,6 +186,11 @@ const ja: Messages = {
   "update.manual": "GitHub からダウンロード",
   "update.auto": "自動でアップデートを確認",
   "update.hint": "アップデートは署名済みで、公式リリースページからインストールされます:",
+  "session.retry": "再試行",
+  "composer.dropAudio": "文字起こしする音声または動画ファイルをドロップしてください。",
+  "composer.dropImage": "画像ファイル（PNG、JPEG、WebP）をドロップしてください。",
+  "composer.dropAudioHere": "ドロップすると文字起こしします",
+  "composer.dropImageHere": "ここに画像をドロップ",
 };
 
 export default ja;

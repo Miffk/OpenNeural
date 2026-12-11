@@ -10,7 +10,7 @@ import type * as T from "./types";
 
 export type View = "session" | "models" | "settings";
 export type ModelsTab = "mine" | "catalog" | "hub";
-export type SettingsSection = "general" | "hardware" | "engines" | "storage" | "performance" | "huggingface" | "tools" | "updates" | "about";
+export type SettingsSection = "general" | "hardware" | "engines" | "storage" | "performance" | "huggingface" | "updates" | "about";
 
 export interface Toast { id: number; kind: "info" | "success" | "error"; text: string }
 

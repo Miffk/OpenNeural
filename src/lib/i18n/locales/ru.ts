@@ -382,6 +382,11 @@ const ru: Messages = {
   "update.manual": "Скачать с GitHub",
   "update.auto": "Проверять обновления автоматически",
   "update.hint": "Обновления подписаны и устанавливаются с официальной страницы релизов:",
+  "session.retry": "Повторить",
+  "composer.dropAudio": "Перетащите аудио- или видеофайл для распознавания.",
+  "composer.dropImage": "Перетащите файл изображения (PNG, JPEG, WebP).",
+  "composer.dropAudioHere": "Отпустите файл, чтобы распознать его",
+  "composer.dropImageHere": "Отпустите изображение здесь",
 };
 
 export default ru;

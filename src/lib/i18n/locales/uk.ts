@@ -186,6 +186,11 @@ const uk: Messages = {
   "update.manual": "Завантажити з GitHub",
   "update.auto": "Перевіряти оновлення автоматично",
   "update.hint": "Оновлення підписані та встановлюються з офіційної сторінки релізів:",
+  "session.retry": "Повторити",
+  "composer.dropAudio": "Перетягніть аудіо- або відеофайл для розпізнавання.",
+  "composer.dropImage": "Перетягніть файл зображення (PNG, JPEG, WebP).",
+  "composer.dropAudioHere": "Відпустіть файл, щоб розпізнати його",
+  "composer.dropImageHere": "Відпустіть зображення тут",
 };
 
 export default uk;
