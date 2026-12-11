@@ -1,6 +1,6 @@
 [package]
 name = "openneural"
-version = "0.1.1"
+version = "0.1.2"
 description = "OpenNeural — local neural networks manager (LLM, Whisper, Stable Diffusion, video)"
 authors = ["OpenNeural contributors"]
 license = "MIT"
