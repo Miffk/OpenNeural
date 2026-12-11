@@ -1,6 +1,6 @@
 //! Image and video generation with `sd-cli` (stable-diffusion.cpp).
 
-use super::{random_seed, split_args, LogBuffer};
+use super::{random_seed, snapback, split_args, LogBuffer};
 use crate::engines;
 use crate::error::{AppError, AppResult};
 use crate::library::Pipeline;
@@ -53,6 +53,19 @@ pub struct GenRequest {
     pub flags: Vec<String>,
     #[serde(default)]
     pub extra_args: Option<String>,
+    /// Reference images for instruction editing (`--ref-image`, Ideogram 4.6, FLUX Kontext…):
+    /// the prompt says what to change, "image 1", "image 2" name them in order.
+    #[serde(default)]
+    pub ref_images: Vec<PathBuf>,
+    /// Generate at the first reference image's size and return the image at exactly that size.
+    #[serde(default)]
+    pub fit_reference: bool,
+    /// Restore the pixels an edit did not change from the first reference (needs `fit_reference`).
+    #[serde(default)]
+    pub snapback: bool,
+    /// Rewrite the prompt into a structured caption with a local language model first.
+    #[serde(default)]
+    pub magic_prompt: bool,
 }
 
 fn one() -> u32 {
@@ -73,7 +86,7 @@ pub struct GenProgress {
 }
 
 impl GenProgress {
-    fn new(stage: &str, step: u32, total: u32, speed: Option<String>) -> Self {
+    pub fn new(stage: &str, step: u32, total: u32, speed: Option<String>) -> Self {
         GenProgress { stage: stage.into(), step, total, speed, preview: None }
     }
 }
@@ -154,6 +167,12 @@ pub fn build_args(pipeline: &Pipeline, req: &GenRequest, out: &Path, seed: i64, 
     }
     if req.mode == GenMode::Image && req.batch > 1 {
         a.extend(["-b".into(), req.batch.to_string()]);
+    }
+    for r in &req.ref_images {
+        if !r.exists() {
+            return Err(AppError::msg(format!("Reference image not found: {}", r.display())));
+        }
+        a.extend(["--ref-image".into(), r.to_string_lossy().into_owned()]);
     }
     if let Some(img) = &req.init_image {
         a.extend(["-i".into(), img.to_string_lossy().into_owned()]);
@@ -257,6 +276,18 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if req.mode == GenMode::Video { "webm" } else { "png" };
     let out = out_dir.join(format!("{}-{stamp}-{seed}.{ext}", if req.mode == GenMode::Video { "video" } else { "image" }));
+    // An edit comes back at the size of the image it edits.
+    let edit_reference = req.ref_images.first().filter(|_| req.fit_reference && req.mode == GenMode::Image).cloned();
+    let mut sized;
+    let req = match &edit_reference {
+        Some(r) => {
+            let (w, h) = snapback::image_size(r)?;
+            sized = req.clone();
+            (sized.width, sized.height) = snapback::size_for_reference(w, h);
+            &sized
+        }
+        None => req,
+    };
     let mut args = build_args(pipeline, req, &out, seed, threads)?;
     if let Some(p) = &preview {
         let _ = std::fs::remove_file(p);
@@ -343,6 +374,13 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     if outputs.is_empty() {
         return Err(AppError::msg(format!("sd-cli finished but produced no file:\n{}", log.tail(20))));
     }
+    if let Some(reference) = edit_reference {
+        progress(GenProgress::new("saving", 0, 0, None));
+        let (files, snap) = (outputs.clone(), req.snapback);
+        tokio::task::spawn_blocking(move || files.iter().try_for_each(|o| snapback::finish_edit(o, &reference, snap)))
+            .await
+            .map_err(|e| AppError::msg(e.to_string()))??;
+    }
     Ok(GenResult { outputs, seed, elapsed_secs: started.elapsed().as_secs_f64(), command })
 }
 
@@ -401,6 +439,10 @@ mod tests {
             flow_shift: None,
             flags: vec!["--offload-to-cpu".into()],
             extra_args: None,
+            ref_images: vec![],
+            fit_reference: false,
+            snapback: false,
+            magic_prompt: false,
         };
         // A diffusion-only model without a text encoder is refused with a hint.
         let err = build_args(&p, &req, &dir.join("o.webm"), 1, 8).unwrap_err();

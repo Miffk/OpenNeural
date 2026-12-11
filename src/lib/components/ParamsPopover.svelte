@@ -24,8 +24,13 @@
   const sizes = $derived(
     video
       ? [[832, 480], [480, 832], [640, 640], [1280, 704], [704, 1280]]
-      : [[512, 512], [768, 768], [1024, 1024], [832, 1216], [1216, 832], [1344, 768], [768, 1344]],
+      : [[512, 512], [768, 768], [1024, 1024], [832, 1216], [1216, 832], [1344, 768], [768, 1344], [1536, 1024], [1024, 1536], [2048, 2048]],
   );
+  const modelId = $derived(kind === "image" ? sessions.modelFor("image") : null);
+  /** Edits from reference images: the output takes the first reference's size. */
+  const refMode = $derived(kind === "image" && sessions.editMode(modelId) === "reference");
+  const editing = $derived(refMode && sessions.draft.refs.length > 0);
+  const magic = $derived(kind === "image" && sessions.hasMagicPrompt(modelId));
   const SAMPLERS = ["euler", "euler_a", "heun", "dpm2", "dpm++2s_a", "dpm++2m", "dpm++2mv2", "ipndm", "ipndm_v", "lcm", "ddim_trailing", "tcd"];
   const LANGS = ["auto", "en", "ru", "uk", "de", "fr", "es", "pt", "it", "pl", "nl", "tr", "zh", "ja", "ko", "ar", "hi", "cs", "sv", "fi", "kk", "be"];
 
@@ -101,7 +106,10 @@
         <p class="hint">{t("speech.ffmpegHint")}</p>
       {/if}
 
-      {#if gen}
+      {#if gen && editing}
+        <p class="hint">{t("gen.sizeFromReference")}</p>
+      {/if}
+      {#if gen && !editing}
         <div class="field">
           <span class="label">{t("gen.presetSize")}</span>
           <div class="sizes">
@@ -112,9 +120,13 @@
             {/each}
           </div>
         </div>
+      {/if}
+      {#if gen}
         <div class="grid2">
-          <div class="field"><label for="p-w">{t("gen.width")}</label><input id="p-w" class="input" type="number" step="16" min="64" bind:value={gen.width} /></div>
-          <div class="field"><label for="p-h">{t("gen.height")}</label><input id="p-h" class="input" type="number" step="16" min="64" bind:value={gen.height} /></div>
+          {#if !editing}
+            <div class="field"><label for="p-w">{t("gen.width")}</label><input id="p-w" class="input" type="number" step="16" min="64" bind:value={gen.width} /></div>
+            <div class="field"><label for="p-h">{t("gen.height")}</label><input id="p-h" class="input" type="number" step="16" min="64" bind:value={gen.height} /></div>
+          {/if}
           <div class="field"><label for="p-steps">{t("gen.steps")}</label><input id="p-steps" class="input" type="number" min="1" max="150" bind:value={gen.steps} /></div>
           <div class="field"><label for="p-cfg">{t("gen.cfg")}</label><input id="p-cfg" class="input" type="number" step="0.5" min="0" bind:value={gen.cfg} /></div>
           {#if video}
@@ -136,7 +148,19 @@
             <label for="p-neg">{t("gen.negative")}</label>
             <textarea id="p-neg" class="input" rows="2" bind:value={gen.negative}></textarea>
           </div>
-          {#if sessions.draft.file}
+          {#if magic || refMode}
+            <div class="col" style="gap: 4px">
+              {#if magic}
+                <label class="check"><input type="checkbox" bind:checked={gen.magicPrompt} />{t("gen.magicPrompt")}</label>
+                <p class="hint">{t(refMode ? "gen.magicPromptEditHint" : "gen.magicPromptHint")}</p>
+              {/if}
+              {#if refMode}
+                <label class="check"><input type="checkbox" bind:checked={gen.snapback} />Snapback</label>
+                <p class="hint">{t("gen.snapbackHint")}</p>
+              {/if}
+            </div>
+          {/if}
+          {#if sessions.draft.file && !refMode}
             <div class="field">
               <label for="p-str">{t("gen.strength")}: {num(gen.strength, 2)}</label>
               <input id="p-str" type="range" min="0.05" max="1" step="0.05" bind:value={gen.strength} />

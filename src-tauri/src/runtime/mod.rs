@@ -2,6 +2,7 @@
 
 pub mod diffusion;
 pub mod llm;
+pub mod snapback;
 pub mod whisper;
 
 use std::collections::VecDeque;

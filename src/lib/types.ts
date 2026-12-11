@@ -101,6 +101,7 @@ export interface BundleFile { repo: string; path: string; size: number; role: Co
 export interface GenDefaults {
   steps?: number | null; cfgScale?: number | null; width?: number | null; height?: number | null; sampler?: string | null;
   frames?: number | null; fps?: number | null; flowShift?: number | null; negativePrompt?: string | null; flags?: string[];
+  editMode?: "init" | "reference" | null;
 }
 export interface CatalogBundle { id: string; kind: ModelKind; name: string; tags: string[]; desc: LocalizedText; files: BundleFile[]; defaults: GenDefaults }
 export interface CatalogSpeech { id: string; name: string; repo: string; path: string; size: number; desc: LocalizedText }
@@ -167,6 +168,8 @@ export interface GenRequest {
   mode: GenMode; prompt: string; negativePrompt: string; width: number; height: number; steps: number; cfgScale: number; seed: number;
   sampler?: string | null; batch: number; initImage?: string | null; strength?: number | null; frames?: number | null; fps?: number | null;
   flowShift?: number | null; flags: string[]; extraArgs?: string | null;
+  /** Reference images of an edit, passed as `--ref-image`. */
+  refImages?: string[]; fitReference?: boolean; snapback?: boolean; magicPrompt?: boolean;
 }
 export interface GenProgress { stage: string; step: number; total: number; speed: string | null; preview?: string }
 

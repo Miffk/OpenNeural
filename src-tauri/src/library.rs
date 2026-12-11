@@ -40,6 +40,9 @@ pub struct GenDefaults {
     pub negative_prompt: Option<String>,
     /// Extra `sd-cli` flags, e.g. `--diffusion-fa`, `--offload-to-cpu`.
     pub flags: Vec<String>,
+    /// How attached images are used: `init` (img2img start image) or `reference`
+    /// (instruction editing with `--ref-image`).
+    pub edit_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

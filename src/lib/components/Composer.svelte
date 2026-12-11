@@ -32,6 +32,9 @@
   const modelId = $derived(kind === "compare" ? null : sessions.modelFor(kind));
   const model = $derived(app.models.find((m) => m.id === modelId) ?? null);
   const engineKind = $derived(kind === "compare" ? (sessions.prefs.compareKind === "llm" ? "llama" : "diffusion") : ({ chat: "llama", image: "diffusion", video: "diffusion", speech: "whisper" } as const)[kind]);
+  /** Attached pictures are references to edit (Ideogram 4.6, Kontext…), not a start image. */
+  const refMode = $derived(kind === "image" && sessions.editMode(modelId) === "reference");
+  const MAX_REFS = 6;
   const engineReady = $derived(!!app.engine(engineKind)?.executable);
   const busy = $derived(!run && sessions.engineBusy(kind));
   const canAttach = $derived(kind === "chat" ? !!model?.mmproj : kind === "image" || kind === "video" || kind === "speech");
@@ -43,7 +46,7 @@
     if (kind === "chat") return !!draft.text.trim() || draft.images.length > 0;
     return !!draft.text.trim();
   });
-  const placeholder = $derived(t(`composer.placeholder.${kind}` as MessageKey));
+  const placeholder = $derived(refMode && draft.refs.length ? t("composer.placeholder.edit") : t(`composer.placeholder.${kind}` as MessageKey));
 
   onMount(() => {
     if (autofocus) textarea?.focus();
@@ -77,9 +80,10 @@
       if (audio) draft.file = audio;
       else app.toast("error", t("composer.dropAudio"));
     } else if (kind === "image" || kind === "video") {
-      const img = paths.find((p) => IMAGE_EXT.includes(extOf(p)));
-      if (!img) return app.toast("error", t("composer.dropImage"));
-      await setStartImage(img);
+      const imgs = paths.filter((p) => IMAGE_EXT.includes(extOf(p)));
+      if (!imgs.length) return app.toast("error", t("composer.dropImage"));
+      if (refMode) await addRefs(imgs);
+      else await setStartImage(imgs[0]);
     } else if (kind === "chat") {
       if (!model?.mmproj) return app.toast("error", t("chat.visionOnly"));
       const imgs = paths.filter((p) => [...IMAGE_EXT, "gif"].includes(extOf(p)));
@@ -98,6 +102,18 @@
     // The preview is loaded through the asset protocol, which only serves allowed files.
     await api.allowAsset(path).catch(() => {});
     draft.file = path;
+  }
+
+  async function addRefs(paths: string[]) {
+    for (const p of paths) {
+      if (draft.refs.includes(p)) continue;
+      if (draft.refs.length >= MAX_REFS) {
+        app.toast("info", t("gen.refsLimit", { n: MAX_REFS }));
+        break;
+      }
+      await api.allowAsset(p).catch(() => {});
+      draft.refs.push(p);
+    }
   }
 
   // Use a model's recommended size/steps the first time it is the one in use.
@@ -127,6 +143,11 @@
       return;
     }
     const filters = kind === "speech" ? [{ name: "Audio / Video", extensions: AUDIO_EXT }] : [{ name: "Image", extensions: IMAGE_EXT }];
+    if (refMode) {
+      const picked = await openDialog({ multiple: true, filters });
+      if (picked) await addRefs(Array.isArray(picked) ? picked : [picked]);
+      return;
+    }
     const p = await openDialog({ multiple: false, filters });
     if (typeof p !== "string") return;
     if (kind === "speech") draft.file = p;
@@ -156,7 +177,7 @@
   }
 
   const attachTitle = $derived(
-    kind === "chat" ? (model?.mmproj ? t("chat.attachImage") : t("chat.visionOnly")) : kind === "speech" ? t("speech.pick") : t("gen.initImage"),
+    kind === "chat" ? (model?.mmproj ? t("chat.attachImage") : t("chat.visionOnly")) : kind === "speech" ? t("speech.pick") : refMode ? t("gen.addReference") : t("gen.initImage"),
   );
 </script>
 
@@ -172,12 +193,20 @@
     </div>
   {/if}
 
-  {#if draft.images.length || (draft.file && kind !== "speech")}
+  {#if draft.images.length || (refMode && draft.refs.length) || (!refMode && draft.file && kind !== "speech")}
     <div class="attachments">
       {#each draft.images as src, i}
         <div class="thumb"><img {src} alt="" /><button onclick={() => draft.images.splice(i, 1)} aria-label={t("common.remove")}><Icon name="close" size={12} /></button></div>
       {/each}
-      {#if draft.file && (kind === "image" || kind === "video")}
+      {#if refMode}
+        {#each draft.refs as ref, i (ref)}
+          <div class="thumb wide" title={t("gen.refHint")}>
+            <img src={convertFileSrc(ref)} alt="" />
+            <span class="cap">{t("gen.refN", { n: i + 1 })}</span>
+            <button onclick={() => draft.refs.splice(i, 1)} aria-label={t("common.remove")}><Icon name="close" size={12} /></button>
+          </div>
+        {/each}
+      {:else if draft.file && (kind === "image" || kind === "video")}
         <div class="thumb wide">
           <img src={convertFileSrc(draft.file)} alt="" />
           <span class="cap">{t("gen.initImage")}</span>

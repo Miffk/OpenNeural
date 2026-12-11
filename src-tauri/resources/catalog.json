@@ -417,8 +417,8 @@
     "text"
    ],
    "desc": {
-    "en": "Excellent text and layout rendering, takes plain or JSON prompts, 12 steps. Non-commercial license.",
-    "ru": "Отлично рисует текст и вёрстку, понимает обычные и JSON-промпты, 12 шагов. Лицензия только для некоммерческого использования."
+    "en": "Excellent text and layout rendering, precise edits from reference images, 12 steps. Non-commercial license (free for businesses under $1M a year).",
+    "ru": "Отлично рисует текст и вёрстку, точно правит картинки по референсам, 12 шагов. Некоммерческая лицензия (бизнесу с оборотом до $1 млн в год — бесплатно)."
    },
    "files": [
     {
@@ -438,6 +438,12 @@
      "path": "Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
      "size": 5027785568,
      "role": "llm"
+    },
+    {
+     "repo": "unsloth/Qwen3-VL-8B-Instruct-GGUF",
+     "path": "mmproj-F16.gguf",
+     "size": 1159030336,
+     "role": "mmproj"
     }
    ],
    "defaults": {
@@ -445,7 +451,8 @@
     "cfgScale": 1.0,
     "width": 1024,
     "height": 1024,
-    "sampler": "euler"
+    "sampler": "euler",
+    "editMode": "reference"
    }
   },
   {
