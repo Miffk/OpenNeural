@@ -27,7 +27,7 @@
     {#each fit.notes as note}<p class="small faint">• {t(`fit.note.${note}` as any)}</p>{/each}
   </div>
 {:else}
-  <span class="chip {tone}" {title}>
+  <span class="chip compact {tone}" {title}>
     <span class="dot"></span>{t(`fit.${fit.fit}` as any)}
     {#if fit.estTokensPerSec && fit.fit !== "tooLarge"}<span class="sep">·</span>{t("fit.speed", { n: num(fit.estTokensPerSec) })}{/if}
   </span>
@@ -36,5 +36,7 @@
 <style>
   .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   .sep { opacity: .6; }
+  /* Keep its own width inside column layouts (model menus, cards). */
+  .compact { align-self: flex-start; width: fit-content; }
   .detail { display: flex; flex-direction: column; gap: 6px; }
 </style>

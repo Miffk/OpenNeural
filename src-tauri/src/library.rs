@@ -1,4 +1,4 @@
-//! Local model library and app history stored in SQLite, plus import / scanning
+//! Local model library and sessions stored in SQLite, plus import / scanning
 //! of model files from disk (including LM Studio, Ollama and HF cache folders).
 
 use crate::error::{AppError, AppResult};
@@ -167,21 +167,6 @@ pub struct ChatMessage {
     pub created_at: String,
 }
 
-/// A generated image / video or a transcript.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryItem {
-    pub id: String,
-    /// image | video | transcript
-    pub kind: String,
-    pub model_id: Option<String>,
-    pub model_name: Option<String>,
-    pub prompt: String,
-    pub output_path: Option<PathBuf>,
-    pub params: Value,
-    pub created_at: String,
-}
-
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -214,8 +199,7 @@ impl Library {
              CREATE TABLE IF NOT EXISTS models (id TEXT PRIMARY KEY, kind TEXT NOT NULL, path TEXT NOT NULL UNIQUE, data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE, created_at TEXT NOT NULL, data TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, created_at);
-             CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL);",
+             CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, created_at);",
         )?;
         Ok(Library { conn: Mutex::new(conn) })
     }
@@ -395,55 +379,6 @@ impl Library {
         if let Some(c) = created {
             conn.execute("DELETE FROM messages WHERE chat_id=?1 AND created_at>=?2", params![chat_id, c])?;
         }
-        Ok(())
-    }
-
-    // ---------- history (images, videos, transcripts) ----------
-
-    pub fn add_history(&self, h: &HistoryItem) -> AppResult<()> {
-        self.conn().execute(
-            "INSERT OR REPLACE INTO history (id, kind, created_at, data) VALUES (?1, ?2, ?3, ?4)",
-            params![h.id, h.kind, h.created_at, serde_json::to_string(h)?],
-        )?;
-        Ok(())
-    }
-
-    pub fn list_history(&self, kind: Option<&str>, limit: u32) -> AppResult<Vec<HistoryItem>> {
-        let conn = self.conn();
-        let mut out = Vec::new();
-        let mut push = |s: String| {
-            if let Ok(h) = serde_json::from_str(&s) {
-                out.push(h);
-            }
-        };
-        match kind {
-            Some(k) => {
-                let mut stmt = conn.prepare("SELECT data FROM history WHERE kind=?1 ORDER BY created_at DESC LIMIT ?2")?;
-                for r in stmt.query_map(params![k, limit], |r| r.get::<_, String>(0))? {
-                    push(r?);
-                }
-            }
-            None => {
-                let mut stmt = conn.prepare("SELECT data FROM history ORDER BY created_at DESC LIMIT ?1")?;
-                for r in stmt.query_map(params![limit], |r| r.get::<_, String>(0))? {
-                    push(r?);
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    pub fn delete_history(&self, id: &str, delete_file: bool) -> AppResult<()> {
-        let conn = self.conn();
-        if delete_file {
-            let d: Option<String> = conn.query_row("SELECT data FROM history WHERE id=?1", [id], |r| r.get(0)).optional()?;
-            if let Some(h) = d.and_then(|d| serde_json::from_str::<HistoryItem>(&d).ok()) {
-                if let Some(p) = h.output_path {
-                    let _ = std::fs::remove_file(p);
-                }
-            }
-        }
-        conn.execute("DELETE FROM history WHERE id=?1", [id])?;
         Ok(())
     }
 }

@@ -423,4 +423,20 @@ mod live_tests {
         let img = h.details("leejet/Z-Image-Turbo-GGUF").await.unwrap();
         println!("z-image kind={:?} variants={}", img.suggested_kind, img.variants.len());
     }
+
+    /// Every curated language model resolves to downloadable GGUF variants with readable metadata.
+    #[tokio::test]
+    #[ignore]
+    async fn hub_live_catalog_llms() {
+        let h = hub();
+        for m in &crate::catalog::CATALOG.llm {
+            let d = h.details(&m.repo).await.unwrap_or_else(|e| panic!("{}: {e}", m.repo));
+            assert!(!d.variants.is_empty(), "{}: no GGUF variants", m.repo);
+            let small = d.variants.iter().find(|v| v.bits <= 5.0).unwrap_or(&d.variants[0]);
+            let meta = h.remote_gguf_meta(&m.repo, &small.files[0].path).await.unwrap_or_else(|e| panic!("{}: {e}", m.repo));
+            assert!(meta.block_count.is_some(), "{}: no block count", m.repo);
+            let quants: Vec<_> = d.variants.iter().map(|v| v.quant.clone().unwrap_or_else(|| "?".into())).collect();
+            println!("{:40} {} | {} | ctx {:?} | mmproj {}", m.repo, meta.architecture.unwrap_or_default(), quants.join(" "), meta.context_length, d.mmproj.len());
+        }
+    }
 }

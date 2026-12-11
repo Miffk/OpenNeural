@@ -136,7 +136,12 @@
               {#if s.error && s.cancelled}
                 <p class="stopped"><Icon name="stop" size={13} />{t("session.stopped")}</p>
               {:else if s.error}
-                <div class="error-card"><Icon name="error" size={16} /><span>{s.error}</span></div>
+                <div class="error-card">
+                  <Icon name="error" size={16} /><span class="grow">{s.error}</span>
+                  {#if kind === "chat" && isLastAssistant(m) && !run}
+                    <button class="btn sm" onclick={() => sessions.regenerate(m.chatId)}><Icon name="refresh" size={14} />{t("session.retry")}</button>
+                  {/if}
+                </div>
               {:else if kind === "image" || kind === "video"}
                 <MediaResult message={m} fresh={Date.parse(m.createdAt) > openedAt - 2000} />
               {:else if kind === "speech"}
@@ -250,7 +255,8 @@
   .reasoning .md { margin-top: 6px; }
   .stopped { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 13px; }
   .error-card { display: flex; gap: 8px; align-items: flex-start; padding: 10px 14px; border-radius: 14px; background: var(--red-soft); color: var(--red); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-  .error-card :global(.icon) { flex-shrink: 0; margin-top: 2px; }
+  .error-card > :global(.icon) { flex-shrink: 0; margin-top: 2px; }
+  .error-card .btn { flex-shrink: 0; margin: -3px -6px -3px 0; }
   .loading-model { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13.5px; }
   .typing { display: flex; gap: 4px; padding: 6px 0; }
   .typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite; }

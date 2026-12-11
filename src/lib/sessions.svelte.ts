@@ -331,11 +331,13 @@ class SessionStore {
     const model = app.models.find((m) => m.id === modelId);
     const user = this.#pendingUser(sessionId, content, { images });
     const run = this.#start(sessionId, "chat", user, { loadingModel: app.llm?.modelId !== modelId });
+    let sent = false;
     try {
       if (app.llm?.modelId !== modelId) {
         await app.loadLlm(modelId, model?.settings.context, model?.settings.gpuLayers);
         run.loadingModel = false;
       }
+      sent = true;
       const systemPrompt = (this.current?.id === sessionId ? this.current.systemPrompt : this.prefs.systemPrompt) || model?.settings.systemPrompt || null;
       await api.chatSend(
         {
@@ -347,11 +349,17 @@ class SessionStore {
           if (!r) return;
           if (e.type === "token") r.text += e.text;
           else if (e.type === "reasoning") r.reasoning += e.text;
-          else if (e.type === "error") app.toast("error", e.message);
         },
       );
     } catch (e) {
-      if (!isCancel(e)) app.toast("error", errorText(e));
+      // The model never got the message: give the text back so it is not lost.
+      if (!sent && !regenerate && !this.drafts[sessionId]?.text) this.drafts[sessionId] = { text: content, images, file: null };
+      if (!isCancel(e)) {
+        await this.loadThread(sessionId);
+        // A failure stored in the thread is shown there; anything else as a toast.
+        const last = this.threads[sessionId]?.at(-1);
+        if (!(last?.role === "assistant" && last.stats?.error)) app.toast("error", errorText(e));
+      }
     } finally {
       await this.#finish(sessionId);
     }

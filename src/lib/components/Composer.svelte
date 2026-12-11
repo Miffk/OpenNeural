@@ -4,6 +4,9 @@
   import { onMount, tick } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { api } from "../api";
+  import { errorText } from "../format";
   import { app } from "../stores.svelte";
   import { sessions, MODEL_KIND } from "../sessions.svelte";
   import { t, type MessageKey } from "../i18n/index.svelte";
@@ -14,7 +17,13 @@
 
   let { autofocus = false }: { autofocus?: boolean } = $props();
 
+  const AUDIO_EXT = ["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac", "mp4", "mkv", "webm", "mov", "avi", "wma"];
+  const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "bmp"];
+  const extOf = (p: string) => p.split(".").pop()?.toLowerCase() ?? "";
+
   let textarea: HTMLTextAreaElement | undefined = $state();
+  /** A file is being dragged over the window. */
+  let dragging = $state(false);
   let imageInput: HTMLInputElement | undefined = $state();
 
   const kind = $derived(sessions.kind);
@@ -38,7 +47,58 @@
 
   onMount(() => {
     if (autofocus) textarea?.focus();
+    // Files dropped anywhere on the window go to the composer of the open session.
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    getCurrentWebview()
+      .onDragDropEvent((e) => {
+        const p = e.payload;
+        if (p.type === "enter" || p.type === "over") dragging = acceptsDrops;
+        else if (p.type === "leave") dragging = false;
+        else if (p.type === "drop") {
+          dragging = false;
+          if (acceptsDrops) addFiles(p.paths);
+        }
+      })
+      .then((fn) => (disposed ? fn() : (unlisten = fn)))
+      .catch(() => { /* not running inside Tauri */ });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   });
+
+  const acceptsDrops = $derived(!run && kind !== "compare" && !!modelId);
+
+  /** Use dropped or picked files the way the current mode understands them. */
+  async function addFiles(paths: string[]) {
+    if (kind === "speech") {
+      const audio = paths.find((p) => AUDIO_EXT.includes(extOf(p)));
+      if (audio) draft.file = audio;
+      else app.toast("error", t("composer.dropAudio"));
+    } else if (kind === "image" || kind === "video") {
+      const img = paths.find((p) => IMAGE_EXT.includes(extOf(p)));
+      if (!img) return app.toast("error", t("composer.dropImage"));
+      await setStartImage(img);
+    } else if (kind === "chat") {
+      if (!model?.mmproj) return app.toast("error", t("chat.visionOnly"));
+      const imgs = paths.filter((p) => [...IMAGE_EXT, "gif"].includes(extOf(p)));
+      if (!imgs.length) return app.toast("error", t("composer.dropImage"));
+      for (const p of imgs) {
+        try {
+          draft.images.push(await api.readImageDataUrl(p));
+        } catch (e) {
+          app.toast("error", errorText(e));
+        }
+      }
+    }
+  }
+
+  async function setStartImage(path: string) {
+    // The preview is loaded through the asset protocol, which only serves allowed files.
+    await api.allowAsset(path).catch(() => {});
+    draft.file = path;
+  }
 
   // Use a model's recommended size/steps the first time it is the one in use.
   $effect(() => {
@@ -66,11 +126,11 @@
       imageInput?.click();
       return;
     }
-    const filters = kind === "speech"
-      ? [{ name: "Audio / Video", extensions: ["wav", "mp3", "flac", "ogg", "opus", "m4a", "aac", "mp4", "mkv", "webm", "mov", "avi", "wma"] }]
-      : [{ name: "Image", extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }];
+    const filters = kind === "speech" ? [{ name: "Audio / Video", extensions: AUDIO_EXT }] : [{ name: "Image", extensions: IMAGE_EXT }];
     const p = await openDialog({ multiple: false, filters });
-    if (typeof p === "string") draft.file = p;
+    if (typeof p !== "string") return;
+    if (kind === "speech") draft.file = p;
+    else await setStartImage(p);
   }
 
   function readImages(e: Event) {
@@ -100,7 +160,10 @@
   );
 </script>
 
-<div class="composer" class:running={!!run}>
+<div class="composer" class:running={!!run} class:dragging>
+  {#if dragging}
+    <div class="drop-hint"><Icon name={kind === "speech" ? "file-audio" : "image-add"} size={18} />{t(kind === "speech" ? "composer.dropAudioHere" : "composer.dropImageHere")}</div>
+  {/if}
   {#if !engineReady}
     <div class="notice">
       <Icon name="warning" size={16} />
@@ -166,6 +229,12 @@
   .composer {
     width: 100%; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow);
     padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 6px; transition: border-color .15s, box-shadow .15s;
+  }
+  .composer { position: relative; }
+  .composer.dragging { border-color: var(--accent); border-style: dashed; box-shadow: var(--shadow), 0 0 0 4px var(--accent-soft); }
+  .drop-hint {
+    position: absolute; inset: 0; z-index: 2; border-radius: inherit; display: flex; align-items: center; justify-content: center; gap: 8px;
+    background: color-mix(in srgb, var(--bg-elev) 88%, transparent); color: var(--accent); font-weight: 600; pointer-events: none;
   }
   .composer:focus-within { border-color: var(--border-strong); box-shadow: var(--shadow), 0 0 0 3px var(--accent-soft); }
   textarea {

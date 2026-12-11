@@ -186,6 +186,11 @@ const es: Messages = {
   "update.manual": "Descargar desde GitHub",
   "update.auto": "Buscar actualizaciones automáticamente",
   "update.hint": "Las actualizaciones están firmadas y se instalan desde la página oficial de versiones:",
+  "session.retry": "Reintentar",
+  "composer.dropAudio": "Suelta un archivo de audio o vídeo para transcribirlo.",
+  "composer.dropImage": "Suelta un archivo de imagen (PNG, JPEG, WebP).",
+  "composer.dropAudioHere": "Suelta el archivo para transcribirlo",
+  "composer.dropImageHere": "Suelta la imagen aquí",
 };
 
 export default es;

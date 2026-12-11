@@ -7,7 +7,7 @@ use crate::engines::{self, EngineStatus};
 use crate::error::{AppError, AppResult};
 use crate::hardware::{self, HardwareInfo, LiveUsage};
 use crate::hub::{GgufVariant, HubDetails, HubModel, SearchTask};
-use crate::library::{self, Chat, ChatMessage, HistoryItem, LibraryModel, ScanReport};
+use crate::library::{self, Chat, ChatMessage, LibraryModel, ScanReport};
 use crate::models::{ComponentRole, ModelKind};
 use crate::recommender::{self, FitReport, LlmCandidate};
 use crate::runtime::diffusion::{self, GenMode, GenProgress, GenRequest};
@@ -78,6 +78,42 @@ pub async fn set_hf_token(state: S<'_>, token: Option<String>) -> AppResult<Opti
 pub async fn save_text_file(path: PathBuf, content: String) -> AppResult<()> {
     std::fs::write(path, content)?;
     Ok(())
+}
+
+/// Let the UI show a file the user picked (a start image) through the asset protocol.
+#[tauri::command]
+pub fn allow_asset(app: AppHandle, path: PathBuf) -> AppResult<()> {
+    if !path.is_file() {
+        return Err(AppError::msg(format!("File not found: {}", path.display())));
+    }
+    allow_files(&app, [&path]);
+    Ok(())
+}
+
+/// MIME type of an image file the chat can send to a vision model, by extension.
+fn image_mime(path: &std::path::Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => return None,
+    })
+}
+
+/// Read an image dropped on the chat as a data URI, the form vision models receive.
+#[tauri::command]
+pub async fn read_image_data_url(path: PathBuf) -> AppResult<String> {
+    use base64::Engine;
+    const MAX: u64 = 20 * 1024 * 1024;
+    let mime = image_mime(&path).ok_or_else(|| AppError::msg("Only PNG, JPEG, WebP, GIF and BMP images can be attached"))?;
+    if std::fs::metadata(&path)?.len() > MAX {
+        return Err(AppError::msg("The image is larger than 20 MB"));
+    }
+    let bytes = tokio::fs::read(&path).await?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 // ======================= hardware =======================
@@ -683,7 +719,7 @@ pub async fn chat_send(app: AppHandle, state: S<'_>, request: ChatRequest, on_ev
     if let Some(sp) = chat.system_prompt.as_ref().filter(|s| !s.trim().is_empty()) {
         turns.push(ChatTurn { role: "system".into(), content: sp.clone(), images: vec![] });
     }
-    turns.extend(history.iter().map(|m| ChatTurn { role: m.role.clone(), content: m.content.clone(), images: m.images.clone() }));
+    turns.extend(context_turns(&history));
     let params = SamplingParams {
         temperature: request.params.temperature.or(model.settings.temperature),
         top_p: request.params.top_p.or(model.settings.top_p),
@@ -698,6 +734,10 @@ pub async fn chat_send(app: AppHandle, state: S<'_>, request: ChatRequest, on_ev
     let (content, reasoning, stats) = match result {
         Ok(r) => r,
         Err(e) => {
+            // Keep the failure in the thread, so the user sees what happened and can retry.
+            let failed = ChatMessage { stats: Some(json!({"model": model.name, "error": e.to_string()})), ..message(&chat.id, "assistant", String::new()) };
+            state.library.add_message(&failed)?;
+            let _ = app.emit(SESSIONS_CHANGED, ());
             let _ = on_event.send(ChatEvent::Error { message: e.to_string() });
             return Err(e);
         }
@@ -706,6 +746,26 @@ pub async fn chat_send(app: AppHandle, state: S<'_>, request: ChatRequest, on_ev
     state.library.add_message(&assistant)?;
     let _ = app.emit(SESSIONS_CHANGED, ());
     Ok(ChatResponse { chat, assistant })
+}
+
+fn is_failed_reply(m: &ChatMessage) -> bool {
+    m.role == "assistant" && m.stats.as_ref().is_some_and(|s| s.get("error").is_some_and(|e| !e.is_null()))
+}
+
+/// The thread as the model should see it: a turn whose reply failed is left out
+/// together with its question, so roles keep alternating as chat templates expect.
+fn context_turns(history: &[ChatMessage]) -> Vec<ChatTurn> {
+    let mut turns: Vec<ChatTurn> = Vec::new();
+    for m in history {
+        if is_failed_reply(m) {
+            if turns.last().is_some_and(|t| t.role == "user") {
+                turns.pop();
+            }
+            continue;
+        }
+        turns.push(ChatTurn { role: m.role.clone(), content: m.content.clone(), images: m.images.clone() });
+    }
+    turns
 }
 
 #[tauri::command]
@@ -788,16 +848,6 @@ pub fn cancel_generation(state: S<'_>) {
     if let Some(c) = state.gen_cancel.lock().unwrap().take() {
         c.cancel();
     }
-}
-
-#[tauri::command]
-pub fn list_history(state: S<'_>, kind: Option<String>, limit: Option<u32>) -> AppResult<Vec<HistoryItem>> {
-    state.library.list_history(kind.as_deref(), limit.unwrap_or(200))
-}
-
-#[tauri::command]
-pub fn delete_history(state: S<'_>, id: String, delete_file: bool) -> AppResult<()> {
-    state.library.delete_history(&id, delete_file)
 }
 
 // ======================= speech =======================
@@ -1045,4 +1095,47 @@ pub fn cancel_compare(state: S<'_>) {
         c.cancel();
     }
     state.llm.stop_generation();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(role: &str, content: &str, error: bool) -> ChatMessage {
+        let mut m = message("c", role, content.into());
+        if error {
+            m.stats = Some(json!({"error": "llama-server error 500"}));
+        }
+        m
+    }
+
+    #[test]
+    fn failed_turns_are_left_out_of_the_context() {
+        let history = vec![
+            msg("user", "hi", false),
+            msg("assistant", "hello", false),
+            msg("user", "broken question", false),
+            msg("assistant", "", true),
+            msg("user", "next question", false),
+        ];
+        let turns = context_turns(&history);
+        let roles: Vec<_> = turns.iter().map(|t| (t.role.as_str(), t.content.as_str())).collect();
+        assert_eq!(roles, [("user", "hi"), ("assistant", "hello"), ("user", "next question")]);
+    }
+
+    #[test]
+    fn image_types_by_extension() {
+        assert_eq!(image_mime(std::path::Path::new("a/B.JPG")), Some("image/jpeg"));
+        assert_eq!(image_mime(std::path::Path::new("x.webp")), Some("image/webp"));
+        assert_eq!(image_mime(std::path::Path::new("x.mp3")), None);
+        assert_eq!(image_mime(std::path::Path::new("noext")), None);
+    }
+
+    #[test]
+    fn replies_with_stats_but_no_error_are_kept() {
+        let mut ok = msg("assistant", "fine", false);
+        ok.stats = Some(json!({"error": null, "model": "x"}));
+        let turns = context_turns(&[msg("user", "q", false), ok]);
+        assert_eq!(turns.len(), 2);
+    }
 }

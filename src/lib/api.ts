@@ -7,6 +7,8 @@ export const api = {
   saveSettings: (settings: T.Settings) => invoke<T.Bootstrap>("save_settings", { settings }),
   setHfToken: (token: string | null) => invoke<string | null>("set_hf_token", { token }),
   saveTextFile: (path: string, content: string) => invoke<void>("save_text_file", { path, content }),
+  allowAsset: (path: string) => invoke<void>("allow_asset", { path }),
+  readImageDataUrl: (path: string) => invoke<string>("read_image_data_url", { path }),
 
   hardware: (refresh = false) => invoke<T.HardwareInfo>("get_hardware", { refresh }),
   liveUsage: () => invoke<T.LiveUsage>("get_live_usage"),

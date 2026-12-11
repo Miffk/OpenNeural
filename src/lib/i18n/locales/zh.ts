@@ -186,6 +186,11 @@ const zh: Messages = {
   "update.manual": "从 GitHub 下载",
   "update.auto": "自动检查更新",
   "update.hint": "更新经过签名，并从官方发布页面安装：",
+  "session.retry": "重试",
+  "composer.dropAudio": "请拖入要转写的音频或视频文件。",
+  "composer.dropImage": "请拖入图片文件（PNG、JPEG、WebP）。",
+  "composer.dropAudioHere": "松开即可转写该文件",
+  "composer.dropImageHere": "将图片拖放到这里",
 };
 
 export default zh;
