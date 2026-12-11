@@ -121,8 +121,8 @@
           {#if m.role === "user"}
             <div class="turn user">
               {#if m.images.length}<div class="imgs">{#each m.images as src}<img {src} alt="" />{/each}</div>{/if}
-              {#if userFile(m) && (kind === "image" || kind === "video")}
-                <img class="start-img" src={convertFileSrc(userFile(m)!)} alt="" title={t("gen.initImage")} />
+              {#if m.files.length && (kind === "image" || kind === "video")}
+                <div class="start-imgs">{#each m.files as f}<img class="start-img" src={convertFileSrc(f)} alt="" />{/each}</div>
               {/if}
               {#if kind === "speech"}
                 <div class="file-chip"><Icon name="file-audio" size={16} /><span class="ellipsis">{m.content}</span></div>
@@ -171,7 +171,9 @@
           {#if run.user.content || run.user.images.length || run.user.files.length}
             <div class="turn user">
               {#if run.user.images.length}<div class="imgs">{#each run.user.images as src}<img {src} alt="" />{/each}</div>{/if}
-              {#if run.user.files[0] && (run.kind === "image" || run.kind === "video")}<img class="start-img" src={convertFileSrc(run.user.files[0])} alt="" />{/if}
+              {#if run.user.files.length && (run.kind === "image" || run.kind === "video")}
+                <div class="start-imgs">{#each run.user.files as f}<img class="start-img" src={convertFileSrc(f)} alt="" />{/each}</div>
+              {/if}
               {#if run.kind === "speech"}
                 <div class="file-chip"><Icon name="file-audio" size={16} /><span class="ellipsis">{fileName(run.user.files[0] ?? run.user.content)}</span></div>
               {:else if run.user.content}
@@ -248,6 +250,7 @@
   .imgs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .imgs img { max-width: 220px; max-height: 220px; border-radius: 14px; border: 1px solid var(--border); }
   .start-img { width: 88px; height: 88px; object-fit: cover; border-radius: 14px; border: 1px solid var(--border); }
+  .start-imgs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
   .file-chip { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 14px; background: var(--bg-hover); max-width: 80%; }
   .meta { display: flex; align-items: center; font-size: 12px; color: var(--text-3); gap: 6px; }
   .reasoning { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; color: var(--text-2); }

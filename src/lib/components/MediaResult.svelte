@@ -2,6 +2,7 @@
   // Generated images / videos of one turn, with a viewer and quick actions.
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
+  import { api } from "../api";
   import { sessions } from "../sessions.svelte";
   import { t } from "../i18n/index.svelte";
   import { num } from "../format";
@@ -19,16 +20,30 @@
 
   const src = (p: string) => convertFileSrc(p);
 
-  function useAsStart(path: string) {
-    sessions.draft.file = path;
+  const modelId = $derived(sessions.current?.modelId ?? (req ? sessions.modelFor(req.mode) : null));
+  /** The model edits from references: "Edit" continues from this picture. */
+  const refMode = $derived(req?.mode === "image" && sessions.editMode(modelId) === "reference");
+  const caption = $derived.by(() => {
+    if (typeof stats.caption !== "string") return null;
+    try {
+      return JSON.stringify(JSON.parse(stats.caption), null, 2);
+    } catch {
+      return stats.caption as string;
+    }
+  });
+  let showCaption = $state(false);
+
+  async function useAsStart(path: string) {
+    await api.allowAsset(path).catch(() => {});
+    if (refMode) sessions.draft.refs = [path];
+    else sessions.draft.file = path;
     viewing = null;
   }
 
   function again() {
     if (!req || sessions.runs[message.chatId]) return;
-    const model = sessions.current?.modelId ?? sessions.modelFor(req.mode);
-    if (!model) return;
-    sessions.generate(message.chatId, req.mode, model, req.prompt, req.initImage ?? null, { ...req, seed: -1 });
+    if (!modelId) return;
+    sessions.generate(message.chatId, req.mode, modelId, req.prompt, req.initImage ?? null, { ...req, seed: -1 });
   }
 
   function onKey(e: KeyboardEvent) {
@@ -59,7 +74,11 @@
   {/if}
   {#if stats.elapsedSecs}<span>·</span><span>{t("gen.took", { n: num(stats.elapsedSecs, 1) })}</span>{/if}
   {#if stats.model}<span>·</span><span class="ellipsis">{stats.model}</span>{/if}
+  {#if caption}<span>·</span><button class="link" onclick={() => (showCaption = !showCaption)}>{t("gen.magicPrompt")}</button>{/if}
   <span class="spacer"></span>
+  {#if refMode && message.outputs.length === 1}
+    <button class="btn sm ghost" onclick={() => useAsStart(message.outputs[0])} disabled={!!sessions.runs[message.chatId]} title={t("media.editHint")}><Icon name="image-add" size={14} />{t("media.edit")}</button>
+  {/if}
   {#if req}
     <button class="btn sm ghost" onclick={again} disabled={!!sessions.runs[message.chatId]} title={t("media.againHint")}><Icon name="refresh" size={14} />{t("media.again")}</button>
   {/if}
@@ -67,6 +86,13 @@
     <button class="btn sm ghost icon" title={t("common.openFolder")} onclick={() => revealItemInDir(message.outputs[0])}><Icon name="folder" size={14} /></button>
   {/if}
 </div>
+
+{#if caption && showCaption}
+  <div class="caption">
+    <pre>{caption}</pre>
+    <button class="btn sm ghost icon" title={t("common.copy")} onclick={() => navigator.clipboard.writeText(caption)}><Icon name="copy" size={14} /></button>
+  </div>
+{/if}
 
 {#if viewing != null}
   {@const path = message.outputs[viewing]}
@@ -80,7 +106,7 @@
       <button class="btn" onclick={() => navigator.clipboard.writeText(req?.prompt ?? "")}><Icon name="copy" size={15} />{t("media.copyPrompt")}</button>
       <span class="spacer"></span>
       {#if req?.mode !== "video"}
-        <button class="btn" onclick={() => useAsStart(path)}><Icon name="image-add" size={15} />{t("media.useAsStart")}</button>
+        <button class="btn" onclick={() => useAsStart(path)}><Icon name="image-add" size={15} />{t(refMode ? "media.edit" : "media.useAsStart")}</button>
       {/if}
       <button class="btn primary" onclick={() => revealItemInDir(path)}><Icon name="folder" size={15} />{t("common.openFolder")}</button>
     {/snippet}
@@ -101,6 +127,9 @@
   }
   @media (prefers-reduced-motion: reduce) { .fresh .tile img, .fresh video { animation: none; } }
   .meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-3); margin-top: 6px; flex-wrap: wrap; }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+  .caption { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--bg-sunken); max-width: 640px; }
+  .caption pre { flex: 1; margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
   .viewer { position: relative; display: flex; justify-content: center; background: var(--bg-sunken); border-radius: 12px; }
   .viewer img { max-width: 100%; max-height: 70vh; border-radius: 12px; }
   .nav {

@@ -10,6 +10,7 @@ pub mod gguf;
 pub mod hardware;
 pub mod hub;
 pub mod library;
+pub mod magic_prompt;
 pub mod models;
 pub mod recommender;
 pub mod runtime;

@@ -10,7 +10,9 @@ use crate::hub::{GgufVariant, HubDetails, HubModel, SearchTask};
 use crate::library::{self, Chat, ChatMessage, LibraryModel, ScanReport};
 use crate::models::{ComponentRole, ModelKind};
 use crate::recommender::{self, FitReport, LlmCandidate};
+use crate::magic_prompt;
 use crate::runtime::diffusion::{self, GenMode, GenProgress, GenRequest};
+use crate::runtime;
 use crate::runtime::llm::{ChatEvent, ChatTurn, GenStats, LlmStatus, SamplingParams};
 use crate::runtime::whisper::{self, Transcript, TranscribeOptions};
 use crate::settings::{self, EngineKind, Settings};
@@ -814,7 +816,7 @@ pub async fn generate_media(
     let video = request.mode == GenMode::Video;
     let chat = open_session(&state, chat_id.as_deref(), if video { "video" } else { "image" }, &request.prompt, Some(&model.id))?;
     let mut user = message(&chat.id, "user", request.prompt.clone());
-    user.files = request.init_image.iter().map(PathBuf::from).collect();
+    user.files = request.init_image.iter().chain(request.ref_images.iter()).map(PathBuf::from).collect();
     allow_files(&app, &user.files);
     user.stats = Some(json!({"request": request}));
     state.library.add_message(&user)?;
@@ -829,9 +831,34 @@ pub async fn generate_media(
     let out_dir = state.outputs_dir().join(if video { "videos" } else { "images" });
     let threads = state.threads().await;
     let preview = preview_path(&state, &exe, request.mode).await;
-    let res = diffusion::generate(&exe, &pipeline, &request, &out_dir, preview, threads, cancel, |p| {
-        let _ = on_progress.send(p);
-    })
+    let mut caption: Option<String> = None;
+    let res = async {
+        let mut run = request.clone();
+        if request.magic_prompt && !video {
+            let _ = on_progress.send(GenProgress::new("prompt", 0, 0, None));
+            let (llm_path, mmproj) = magic_prompt::pick_model(&pipeline)?;
+            let mmproj = mmproj.or_else(|| model.mmproj.clone());
+            let llama = state.engine_exe(EngineKind::Llama).map_err(|_| AppError::msg("Magic Prompt runs on llama.cpp: install it in Settings → Engines"))?;
+            let size = match request.ref_images.first() {
+                Some(r) if request.fit_reference => runtime::snapback::image_size(r).unwrap_or((request.width, request.height)),
+                _ => (request.width, request.height),
+            };
+            let expand = magic_prompt::expand(&state.llm, &llama, &llm_path, mmproj, threads, &request.prompt, size, &request.ref_images);
+            let c = tokio::select! {
+                c = expand => c?,
+                _ = cancel.cancelled() => {
+                    state.llm.unload().await;
+                    return Err(AppError::Cancelled);
+                }
+            };
+            run.prompt = c.clone();
+            caption = Some(c);
+        }
+        diffusion::generate(&exe, &pipeline, &run, &out_dir, preview, threads, cancel.clone(), |p| {
+            let _ = on_progress.send(p);
+        })
+        .await
+    }
     .await;
     *state.gen_cancel.lock().unwrap() = None;
     let mut reply = message(&chat.id, "assistant", String::new());
@@ -839,7 +866,7 @@ pub async fn generate_media(
         Ok(r) => {
             let _ = state.library.touch_model(&model_id);
             reply.outputs = r.outputs;
-            reply.stats = Some(json!({"model": model.name, "request": request, "seed": r.seed, "elapsedSecs": r.elapsed_secs, "command": r.command}));
+            reply.stats = Some(json!({"model": model.name, "request": request, "seed": r.seed, "elapsedSecs": r.elapsed_secs, "command": r.command, "caption": caption}));
         }
         Err(e) => reply.stats = Some(json!({"model": model.name, "error": e.to_string(), "cancelled": matches!(e, AppError::Cancelled)})),
     }

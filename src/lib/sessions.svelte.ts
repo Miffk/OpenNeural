@@ -37,6 +37,10 @@ export interface GenPrefs {
   width: number; height: number; steps: number; cfg: number; seed: number; sampler: string; negative: string;
   batch: number; strength: number; frames: number; fps: number; flowShift: number | null;
   offload: boolean; vaeTiling: boolean; flashAttn: boolean; extraFlags: string[];
+  /** Edits: put back the pixels of the reference that the edit did not mean to change. */
+  snapback: boolean;
+  /** Rewrite the prompt into a detailed caption with the pipeline's own text encoder first. */
+  magicPrompt: boolean;
 }
 
 export interface Prefs {
@@ -54,7 +58,8 @@ export interface Prefs {
   defaultsFor: Partial<Record<"image" | "video", string>>;
 }
 
-export interface Draft { text: string; images: string[]; file: string | null }
+/** `refs` are the reference images of an edit (models that take `--ref-image`). */
+export interface Draft { text: string; images: string[]; file: string | null; refs: string[] }
 
 const PREFS_KEY = "openneural.prefs";
 
@@ -62,6 +67,7 @@ function genDefaults(video: boolean): GenPrefs {
   return {
     width: video ? 832 : 512, height: video ? 480 : 512, steps: 20, cfg: video ? 6 : 7, seed: -1, sampler: "", negative: "",
     batch: 1, strength: 0.75, frames: 33, fps: 16, flowShift: null, offload: false, vaeTiling: false, flashAttn: false, extraFlags: [],
+    snapback: true, magicPrompt: false,
   };
 }
 
@@ -91,7 +97,10 @@ export const ENGINE_OF: Record<T.SessionKind, T.EngineKind> = {
 };
 
 const newId = () => crypto.randomUUID();
-const EMPTY_DRAFT: Draft = { text: "", images: [], file: null };
+const emptyDraft = (): Draft => ({ text: "", images: [], file: null, refs: [] });
+const EMPTY_DRAFT: Draft = emptyDraft();
+/** Models that edit from reference images rather than denoising a start image. */
+const REFERENCE_EDIT = /ideogram|kontext|qwen.?image.?edit|flux.?2/i;
 const isCancel = (e: unknown) => /cancel/i.test(errorText(e));
 
 class SessionStore {
@@ -120,12 +129,12 @@ class SessionStore {
   }
 
   constructor() {
-    this.drafts[this.currentId] = { text: "", images: [], file: null };
+    this.drafts[this.currentId] = emptyDraft();
   }
 
   #setCurrent(id: string) {
     this.currentId = id;
-    this.drafts[id] ??= { text: "", images: [], file: null };
+    this.drafts[id] ??= emptyDraft();
   }
 
   /** Model chosen for a kind in the open session (its own model, else the last one used). */
@@ -304,25 +313,27 @@ class SessionStore {
       const model = this.modelFor("chat");
       if (!model || (!draft.text.trim() && !draft.images.length)) return;
       const text = draft.text.trim(), images = [...draft.images];
-      this.drafts[id] = { text: "", images: [], file: null };
+      this.drafts[id] = emptyDraft();
       await this.sendChat(id, model, text, images);
     } else if (kind === "image" || kind === "video") {
       const model = this.modelFor(kind);
       if (!model || !draft.text.trim()) return;
-      const text = draft.text.trim(), init = draft.file;
-      this.drafts[id] = { text: "", images: [], file: draft.file };
-      await this.generate(id, kind, model, text, init);
+      const text = draft.text.trim();
+      const refs = kind === "image" && this.editMode(model) === "reference" ? [...draft.refs] : [];
+      const init = refs.length ? null : draft.file;
+      this.drafts[id] = { ...emptyDraft(), file: draft.file, refs: [...draft.refs] };
+      await this.generate(id, kind, model, text, init, undefined, refs);
     } else if (kind === "speech") {
       const model = this.modelFor("speech");
       if (!model || !draft.file) return;
       const file = draft.file;
-      this.drafts[id] = { text: "", images: [], file: null };
+      this.drafts[id] = emptyDraft();
       await this.transcribe(id, model, file);
     } else {
       const ids = this.compareModels();
       if (ids.length < 2 || !draft.text.trim()) return;
       const text = draft.text.trim();
-      this.drafts[id] = { text: "", images: [], file: null };
+      this.drafts[id] = emptyDraft();
       await this.compare(id, ids, text);
     }
   }
@@ -353,7 +364,7 @@ class SessionStore {
       );
     } catch (e) {
       // The model never got the message: give the text back so it is not lost.
-      if (!sent && !regenerate && !this.drafts[sessionId]?.text) this.drafts[sessionId] = { text: content, images, file: null };
+      if (!sent && !regenerate && !this.drafts[sessionId]?.text) this.drafts[sessionId] = { ...emptyDraft(), text: content, images };
       if (!isCancel(e)) {
         await this.loadThread(sessionId);
         // A failure stored in the thread is shown there; anything else as a toast.
@@ -377,7 +388,21 @@ class SessionStore {
     await this.sendChat(sessionId, model, "", [], true);
   }
 
-  buildRequest(mode: T.GenMode, p: GenPrefs, prompt: string, initImage: string | null): T.GenRequest {
+  /** How a model uses an attached picture: as references to edit, or as a start image to denoise. */
+  editMode(modelId: string | null | undefined): "reference" | "init" {
+    const m = app.models.find((x) => x.id === modelId);
+    if (!m) return "init";
+    const set = m.pipeline?.defaults?.editMode;
+    if (set === "reference" || set === "init") return set;
+    return REFERENCE_EDIT.test(`${m.name} ${m.path}`) ? "reference" : "init";
+  }
+
+  /** The model can expand prompts itself: its pipeline has an LLM text encoder. */
+  hasMagicPrompt(modelId: string | null | undefined): boolean {
+    return !!app.models.find((x) => x.id === modelId)?.pipeline?.components.llm;
+  }
+
+  buildRequest(mode: T.GenMode, p: GenPrefs, prompt: string, initImage: string | null, refs: string[] = []): T.GenRequest {
     const flags = [...p.extraFlags];
     if (p.offload) flags.push("--offload-to-cpu");
     if (p.vaeTiling) flags.push("--vae-tiling");
@@ -386,14 +411,20 @@ class SessionStore {
       mode, prompt, negativePrompt: p.negative, width: p.width, height: p.height, steps: p.steps, cfgScale: p.cfg, seed: p.seed,
       sampler: p.sampler || null, batch: mode === "video" ? 1 : p.batch, initImage, strength: initImage ? p.strength : null,
       frames: mode === "video" ? p.frames : null, fps: mode === "video" ? p.fps : null, flowShift: mode === "video" ? p.flowShift : null, flags,
+      refImages: refs, fitReference: refs.length > 0, snapback: refs.length > 0 && p.snapback, magicPrompt: mode === "image" && p.magicPrompt,
     };
   }
 
-  async generate(sessionId: string, mode: T.GenMode, modelId: string, prompt: string, initImage: string | null, override?: Partial<T.GenRequest>) {
-    const req = { ...this.buildRequest(mode, $state.snapshot(this.prefs[mode]) as GenPrefs, prompt, initImage), ...override };
-    const user = this.#pendingUser(sessionId, prompt, { files: initImage ? [initImage] : [], stats: { request: req } });
+  async generate(
+    sessionId: string, mode: T.GenMode, modelId: string, prompt: string, initImage: string | null, override?: Partial<T.GenRequest>, refs: string[] = [],
+  ) {
+    const req = { ...this.buildRequest(mode, $state.snapshot(this.prefs[mode]) as GenPrefs, prompt, initImage, refs), ...override };
+    req.magicPrompt = !!req.magicPrompt && this.hasMagicPrompt(modelId);
+    const files = [...(req.initImage ? [req.initImage] : []), ...(req.refImages ?? [])];
+    const user = this.#pendingUser(sessionId, prompt, { files, stats: { request: req } });
     this.#start(sessionId, mode, user, {
-      width: req.width, height: req.height, count: req.batch, progress: { stage: "loading", step: 0, total: 0, speed: null },
+      width: req.width, height: req.height, count: req.batch,
+      progress: { stage: req.magicPrompt ? "prompt" : "loading", step: 0, total: 0, speed: null },
     });
     if (app.llm) app.toast("info", t("gen.llmUnloaded"));
     try {
@@ -459,7 +490,7 @@ class SessionStore {
       if (kind === "llm") {
         await api.compareLlms({ chatId: sessionId, modelIds, prompt, systemPrompt: this.prefs.systemPrompt.trim() || null, params: {} }, onEvent);
       } else {
-        await api.compareMedia({ chatId: sessionId, modelIds, request: this.buildRequest("image", p, prompt, null) }, onEvent);
+        await api.compareMedia({ chatId: sessionId, modelIds, request: { ...this.buildRequest("image", p, prompt, null), magicPrompt: false } }, onEvent);
       }
       await app.refreshLlm();
     } catch (e) {

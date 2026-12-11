@@ -1,6 +1,6 @@
 //! Image and video generation with `sd-cli` (stable-diffusion.cpp).
 
-use super::{random_seed, split_args, LogBuffer};
+use super::{random_seed, snapback, split_args, LogBuffer};
 use crate::engines;
 use crate::error::{AppError, AppResult};
 use crate::library::Pipeline;
@@ -53,6 +53,19 @@ pub struct GenRequest {
     pub flags: Vec<String>,
     #[serde(default)]
     pub extra_args: Option<String>,
+    /// Reference images for instruction editing (`--ref-image`, Ideogram 4.6, FLUX Kontext…):
+    /// the prompt says what to change, "image 1", "image 2" name them in order.
+    #[serde(default)]
+    pub ref_images: Vec<PathBuf>,
+    /// Generate at the first reference image's size and return the image at exactly that size.
+    #[serde(default)]
+    pub fit_reference: bool,
+    /// Restore the pixels an edit did not change from the first reference (needs `fit_reference`).
+    #[serde(default)]
+    pub snapback: bool,
+    /// Rewrite the prompt into a structured caption with a local language model first.
+    #[serde(default)]
+    pub magic_prompt: bool,
 }
 
 fn one() -> u32 {
@@ -73,7 +86,7 @@ pub struct GenProgress {
 }
 
 impl GenProgress {
-    fn new(stage: &str, step: u32, total: u32, speed: Option<String>) -> Self {
+    pub fn new(stage: &str, step: u32, total: u32, speed: Option<String>) -> Self {
         GenProgress { stage: stage.into(), step, total, speed, preview: None }
     }
 }
@@ -155,6 +168,12 @@ pub fn build_args(pipeline: &Pipeline, req: &GenRequest, out: &Path, seed: i64, 
     if req.mode == GenMode::Image && req.batch > 1 {
         a.extend(["-b".into(), req.batch.to_string()]);
     }
+    for r in &req.ref_images {
+        if !r.exists() {
+            return Err(AppError::msg(format!("Reference image not found: {}", r.display())));
+        }
+        a.extend(["--ref-image".into(), r.to_string_lossy().into_owned()]);
+    }
     if let Some(img) = &req.init_image {
         a.extend(["-i".into(), img.to_string_lossy().into_owned()]);
         if let (Some(s), GenMode::Image) = (req.strength, req.mode) {
@@ -179,6 +198,13 @@ pub fn build_args(pipeline: &Pipeline, req: &GenRequest, out: &Path, seed: i64, 
 }
 
 /// Output files written by sd-cli for a given `-o` path (batches add suffixes).
+static SAVED_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b([1-9]\d*)/\d+ images saved|save result video to '").unwrap());
+
+/// Whether sd-cli's log says it wrote at least one result.
+fn results_saved(lines: &[String]) -> bool {
+    lines.iter().any(|l| SAVED_RE.is_match(l))
+}
+
 fn collect_outputs(out: &Path, batch: u32) -> Vec<PathBuf> {
     if out.exists() && batch <= 1 {
         return vec![out.to_path_buf()];
@@ -250,6 +276,18 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let ext = if req.mode == GenMode::Video { "webm" } else { "png" };
     let out = out_dir.join(format!("{}-{stamp}-{seed}.{ext}", if req.mode == GenMode::Video { "video" } else { "image" }));
+    // An edit comes back at the size of the image it edits.
+    let edit_reference = req.ref_images.first().filter(|_| req.fit_reference && req.mode == GenMode::Image).cloned();
+    let mut sized;
+    let req = match &edit_reference {
+        Some(r) => {
+            let (w, h) = snapback::image_size(r)?;
+            sized = req.clone();
+            (sized.width, sized.height) = snapback::size_for_reference(w, h);
+            &sized
+        }
+        None => req,
+    };
     let mut args = build_args(pipeline, req, &out, seed, threads)?;
     if let Some(p) = &preview {
         let _ = std::fs::remove_file(p);
@@ -317,9 +355,6 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
     if let Some(p) = &preview {
         let _ = std::fs::remove_file(p);
     }
-    if !status.success() {
-        return Err(AppError::msg(format!("sd-cli failed ({status}):\n{}", log.tail(20))));
-    }
     let mut outputs = collect_outputs(&out, req.batch);
     if outputs.is_empty() && req.mode == GenMode::Video {
         // Older builds ignore the extension and write .avi
@@ -328,8 +363,23 @@ pub async fn generate<F: FnMut(GenProgress) + Send>(
             outputs.push(avi);
         }
     }
+    if !status.success() {
+        // Some builds crash while shutting down (seen with Vulkan) after the result
+        // was written: keep what sd-cli reported as saved.
+        if outputs.is_empty() || !results_saved(&log.all()) {
+            return Err(AppError::msg(format!("sd-cli failed ({status}):\n{}", log.tail(20))));
+        }
+        log::warn!("sd-cli exited with {status} after saving its results");
+    }
     if outputs.is_empty() {
         return Err(AppError::msg(format!("sd-cli finished but produced no file:\n{}", log.tail(20))));
+    }
+    if let Some(reference) = edit_reference {
+        progress(GenProgress::new("saving", 0, 0, None));
+        let (files, snap) = (outputs.clone(), req.snapback);
+        tokio::task::spawn_blocking(move || files.iter().try_for_each(|o| snapback::finish_edit(o, &reference, snap)))
+            .await
+            .map_err(|e| AppError::msg(e.to_string()))??;
     }
     Ok(GenResult { outputs, seed, elapsed_secs: started.elapsed().as_secs_f64(), command })
 }
@@ -347,6 +397,15 @@ mod tests {
         let p = parse_progress("|===| 3/4 - 2.50s/it 00:02").unwrap();
         assert_eq!(p.speed.as_deref(), Some("2.50s/it"));
         assert!(parse_progress("random log line").is_none());
+    }
+
+    #[test]
+    fn saved_results_in_log() {
+        let lines = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(results_saved(&lines(&["[I] save result image 0 to 'a.png' (success) --- main.cpp:480", "[I] 1/1 images saved --- main.cpp:556"])));
+        assert!(results_saved(&lines(&["[I] save result video to 'a.webm' --- main.cpp:530"])));
+        assert!(!results_saved(&lines(&["[I] 0/1 images saved --- main.cpp:556"])));
+        assert!(!results_saved(&lines(&["[I] sample completed in 28.84 s"])));
     }
 
     #[test]
@@ -380,6 +439,10 @@ mod tests {
             flow_shift: None,
             flags: vec!["--offload-to-cpu".into()],
             extra_args: None,
+            ref_images: vec![],
+            fit_reference: false,
+            snapback: false,
+            magic_prompt: false,
         };
         // A diffusion-only model without a text encoder is refused with a hint.
         let err = build_args(&p, &req, &dir.join("o.webm"), 1, 8).unwrap_err();

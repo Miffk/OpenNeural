@@ -226,6 +226,28 @@ impl LlmRuntime {
         }
     }
 
+    /// One non-streamed chat completion with raw OpenAI-style `messages`; returns the content.
+    /// With `json`, the server constrains the output to a JSON object.
+    pub async fn complete(&self, messages: Vec<Value>, temperature: f32, max_tokens: u32, json: bool) -> AppResult<String> {
+        let port = self.status().await.map(|s| s.port).ok_or_else(|| AppError::msg("No model is loaded"))?;
+        let mut body = json!({"messages": messages, "temperature": temperature, "max_tokens": max_tokens});
+        if json {
+            body["response_format"] = json!({"type": "json_object"});
+        }
+        let resp = self.http.post(format!("http://127.0.0.1:{port}/v1/chat/completions")).json(&body).send().await?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(AppError::msg(format!("llama-server error {status}: {text}")));
+        }
+        let v: Value = resp.json().await?;
+        let choice = &v["choices"][0];
+        if choice["finish_reason"] == "length" {
+            return Err(AppError::msg("The language model's answer was cut off (max tokens)"));
+        }
+        choice["message"]["content"].as_str().map(str::to_string).ok_or_else(|| AppError::msg("The language model returned no text"))
+    }
+
     /// Stream a chat completion. `on_event` receives tokens as they arrive.
     pub async fn chat<F: FnMut(ChatEvent) + Send>(&self, turns: &[ChatTurn], params: &SamplingParams, mut on_event: F) -> AppResult<(String, String, GenStats)> {
         let port = self.status().await.map(|s| s.port).ok_or_else(|| AppError::msg("No model is loaded"))?;
