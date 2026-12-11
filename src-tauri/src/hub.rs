@@ -182,8 +182,7 @@ fn suggest_kind(model: &HubModel, files: &[HubFile], gguf_arch: Option<&str>) ->
         return ModelKind::Image;
     }
     if let Some(a) = gguf_arch {
-        let m = GgufMeta { architecture: Some(a.to_string()), ..Default::default() };
-        if m.is_diffusion() {
+        if gguf::is_diffusion_arch(a) {
             return if a == "wan" || a == "ltxv" || a == "hyvid" { ModelKind::Video } else { ModelKind::Image };
         }
         return ModelKind::Llm;

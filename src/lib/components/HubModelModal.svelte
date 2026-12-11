@@ -52,7 +52,8 @@
       if (d.details.variants.length) selected = d.details.variants[d.recommended ?? 0]?.name ?? null;
       const files = d.details.files.filter((f) => WEIGHT_EXT.some((e) => f.path.toLowerCase().endsWith(e)));
       const next: typeof picks = {};
-      for (const f of files) next[f.path] = { on: false, role: kind === "speech" ? null : guessRole(f.path) };
+      // A GGUF in an image or video repository is diffusion weights, not a full checkpoint.
+      for (const f of files) next[f.path] = { on: false, role: kind === "speech" ? null : guessRole(f.path) ?? (f.path.toLowerCase().endsWith(".gguf") ? "diffusion_model" : null) };
       // Preselect: for speech the smallest file, otherwise one file per role.
       if (kind === "speech") {
         const smallest = [...files].sort((a, b) => a.size - b.size)[0];
@@ -87,6 +88,8 @@
     }
   }
 
+  // Quantization variants are a language-model download; image and video GGUFs go through the file list.
+  const llmVariants = $derived(!!data && data.details.suggestedKind === "llm" && data.details.variants.length > 0);
   const fileList = $derived(data ? data.details.files.filter((f) => f.path in picks) : []);
   const selectedCount = $derived(Object.values(picks).filter((p) => p.on).length);
 </script>
@@ -114,7 +117,7 @@
       <div class="alert warn"><Icon name="lock" size={16} /><span>{t("discover.gated")}</span></div>
     {/if}
 
-    {#if d.variants.length}
+    {#if llmVariants}
       <div class="col">
         <div class="section-title">{t("discover.variants")}</div>
         <div class="variants">
@@ -186,7 +189,7 @@
 
   {#snippet footer()}
     <button class="btn" onclick={onclose}>{t("common.cancel")}</button>
-    {#if data?.details.variants.length}
+    {#if llmVariants}
       <button class="btn primary" disabled={!selected || busy} onclick={downloadVariant}><Icon name="download" size={16} />{t("common.download")}</button>
     {:else if data}
       <button class="btn primary" disabled={!selectedCount || busy} onclick={downloadFiles}>

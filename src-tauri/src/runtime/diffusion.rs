@@ -114,6 +114,12 @@ pub fn build_args(pipeline: &Pipeline, req: &GenRequest, out: &Path, seed: i64, 
     if !pipeline.components.contains_key(&ComponentRole::Model) && !pipeline.components.contains_key(&ComponentRole::DiffusionModel) {
         return Err(AppError::msg("The pipeline has no main model file"));
     }
+    let has_encoder = [ComponentRole::ClipL, ComponentRole::ClipG, ComponentRole::T5xxl, ComponentRole::Llm].iter().any(|r| pipeline.components.contains_key(r));
+    if !pipeline.components.contains_key(&ComponentRole::Model) && !has_encoder {
+        return Err(AppError::msg(
+            "This model is only the diffusion part and needs a text encoder, and usually a VAE. Add them in Library → model settings → Pipeline files (see the model's page for which ones).",
+        ));
+    }
     for (role, path) in &pipeline.components {
         if let Some(flag) = role.sd_flag() {
             if !path.exists() {
@@ -351,6 +357,8 @@ mod tests {
         let vae = dir.join("vae.safetensors");
         std::fs::write(&dm, b"x").unwrap();
         std::fs::write(&vae, b"x").unwrap();
+        let t5 = dir.join("umt5.gguf");
+        std::fs::write(&t5, b"x").unwrap();
         let mut p = Pipeline::default();
         p.components.insert(ComponentRole::DiffusionModel, dm);
         p.components.insert(ComponentRole::Vae, vae);
@@ -373,6 +381,10 @@ mod tests {
             flags: vec!["--offload-to-cpu".into()],
             extra_args: None,
         };
+        // A diffusion-only model without a text encoder is refused with a hint.
+        let err = build_args(&p, &req, &dir.join("o.webm"), 1, 8).unwrap_err();
+        assert!(err.to_string().contains("text encoder"));
+        p.components.insert(ComponentRole::T5xxl, t5);
         let a = build_args(&p, &req, &dir.join("o.webm"), 1, 8).unwrap();
         let s = a.join(" ");
         assert!(s.starts_with("-M vid_gen"));

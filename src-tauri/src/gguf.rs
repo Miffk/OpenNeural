@@ -40,6 +40,14 @@ impl Value {
     }
 }
 
+/// Diffusion / video architectures written by city96-style converters.
+pub fn is_diffusion_arch(arch: &str) -> bool {
+    matches!(
+        arch,
+        "flux" | "sd1" | "sd3" | "sdxl" | "wan" | "hyvid" | "ltxv" | "aura" | "hidream" | "cosmos" | "lumina2" | "chroma" | "qwen_image" | "z_image" | "ideogram"
+    )
+}
+
 /// Summary of the fields relevant for the recommender.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -60,15 +68,26 @@ pub struct GgufMeta {
     pub tensor_count: u64,
     /// Header was cut short (remote partial read): later keys may be missing.
     pub truncated: bool,
+    /// Has `tokenizer.ggml.*` keys: every llama.cpp language model does.
+    #[serde(default)]
+    pub has_tokenizer: bool,
 }
 
 impl GgufMeta {
-    /// Whether this GGUF is a diffusion / video model packed by city96-style converters.
+    /// Whether this GGUF holds diffusion weights (stable-diffusion.cpp) rather than a language model.
     pub fn is_diffusion(&self) -> bool {
-        matches!(
-            self.architecture.as_deref(),
-            Some("flux" | "sd1" | "sd3" | "sdxl" | "wan" | "hyvid" | "ltxv" | "aura" | "hidream" | "cosmos" | "lumina2" | "chroma" | "qwen_image" | "z_image")
-        )
+        let arch = self.architecture.as_deref();
+        if arch.is_some_and(is_diffusion_arch) {
+            return true;
+        }
+        // New diffusion architectures appear faster than any list, and files converted
+        // by stable-diffusion.cpp name none. Every llama.cpp language model has a
+        // tokenizer, a context length and a layer count; diffusion weights have none.
+        !self.truncated
+            && !self.has_tokenizer
+            && self.context_length.is_none()
+            && self.block_count.is_none()
+            && !matches!(arch, Some("t5" | "t5encoder" | "umt5" | "clip"))
     }
 
     /// KV-cache size in bytes for `ctx` tokens with an f16 cache.
@@ -272,6 +291,7 @@ fn summarize(kv: &HashMap<String, Value>, tensor_count: u64, truncated: bool) ->
         architecture: arch,
         tensor_count,
         truncated,
+        has_tokenizer: kv.keys().any(|k| k.starts_with("tokenizer.ggml.")),
     }
 }
 
