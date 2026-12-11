@@ -501,9 +501,14 @@ pub async fn engine_updates(state: S<'_>) -> AppResult<Vec<EngineUpdate>> {
     let installed = state.settings().engines;
     let mut out = Vec::new();
     for (kind, inst) in installed {
-        let release = engines::latest_release(&state.http, kind).await?;
-        if release.tag != inst.version {
-            out.push(EngineUpdate { kind, variant: inst.variant, installed: inst.version, latest: release.tag });
+        let specs: Vec<_> = engines::variants(kind).into_iter().filter(|v| v.id == inst.variant).collect();
+        if specs.is_empty() {
+            continue;
+        }
+        if let Ok((release, _, _)) = engines::find_build(&state.http, kind, &specs).await? {
+            if release.tag != inst.version {
+                out.push(EngineUpdate { kind, variant: inst.variant, installed: inst.version, latest: release.tag });
+            }
         }
     }
     Ok(out)
