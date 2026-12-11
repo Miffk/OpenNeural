@@ -152,14 +152,16 @@ pub struct Release {
     pub assets: Vec<ReleaseAsset>,
 }
 
-pub async fn latest_release(http: &reqwest::Client, kind: EngineKind) -> AppResult<Release> {
-    let url = format!("https://api.github.com/repos/{}/releases/latest", repo(kind));
-    let resp = http.get(&url).header("Accept", "application/vnd.github+json").send().await?;
+async fn github_json(http: &reqwest::Client, url: &str) -> AppResult<Value> {
+    let resp = http.get(url).header("Accept", "application/vnd.github+json").send().await?;
     if resp.status() == reqwest::StatusCode::FORBIDDEN || resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Err(AppError::msg("GitHub API rate limit reached, try again in a few minutes"));
     }
-    let v: Value = resp.error_for_status()?.json().await?;
-    Ok(Release {
+    Ok(resp.error_for_status()?.json().await?)
+}
+
+fn parse_release(v: &Value) -> Release {
+    Release {
         tag: v.get("tag_name").and_then(Value::as_str).unwrap_or("unknown").to_string(),
         published_at: v.get("published_at").and_then(Value::as_str).map(str::to_string),
         assets: v
@@ -177,7 +179,52 @@ pub async fn latest_release(http: &reqwest::Client, kind: EngineKind) -> AppResu
                     .collect()
             })
             .unwrap_or_default(),
-    })
+    }
+}
+
+/// The release GitHub marks as latest (pre-releases excluded).
+pub async fn latest_release(http: &reqwest::Client, kind: EngineKind) -> AppResult<Release> {
+    let v = github_json(http, &format!("https://api.github.com/repos/{}/releases/latest", repo(kind))).await?;
+    Ok(parse_release(&v))
+}
+
+/// Recent releases, pre-releases included, newest first.
+pub async fn recent_releases(http: &reqwest::Client, kind: EngineKind) -> AppResult<Vec<Release>> {
+    let v = github_json(http, &format!("https://api.github.com/repos/{}/releases?per_page=30", repo(kind))).await?;
+    let mut out: Vec<Release> = v
+        .as_array()
+        .map(|a| a.iter().filter(|r| !r.get("draft").and_then(Value::as_bool).unwrap_or(false)).map(parse_release).collect())
+        .unwrap_or_default();
+    // ISO-8601 timestamps sort chronologically as strings.
+    out.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+    Ok(out)
+}
+
+/// A downloadable build: the release, the variant and its assets.
+pub type Build = (Release, VariantSpec, Vec<ReleaseAsset>);
+
+/// Best candidate (in the given order) found in any release, newest release first.
+pub fn pick_build(releases: &[Release], candidates: &[VariantSpec]) -> Option<Build> {
+    candidates.iter().find_map(|spec| releases.iter().find_map(|r| select_assets(r, spec).map(|a| (r.clone(), spec.clone(), a))))
+}
+
+/// Find a prebuilt build for one of `candidates`. The latest stable release is
+/// tried first; when it has none (whisper.cpp stable releases ship without
+/// binaries, which live in its nightly pre-releases), recent releases are searched.
+/// Errors name the latest release when nothing is found.
+pub async fn find_build(http: &reqwest::Client, kind: EngineKind, candidates: &[VariantSpec]) -> AppResult<Result<Build, String>> {
+    let latest = match latest_release(http, kind).await {
+        Ok(r) => Some(r),
+        // A repository with only pre-releases has no "latest" release.
+        Err(AppError::Http(e)) if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => None,
+        Err(e) => return Err(e),
+    };
+    if let Some(b) = latest.as_ref().and_then(|r| pick_build(std::slice::from_ref(r), candidates)) {
+        return Ok(Ok(b));
+    }
+    let recent = recent_releases(http, kind).await?;
+    let tag = latest.map(|r| r.tag).or_else(|| recent.first().map(|r| r.tag.clone())).unwrap_or_else(|| "unknown".into());
+    Ok(pick_build(&recent, candidates).ok_or(tag))
 }
 
 /// Assets (main archive + optional runtime) that make up a variant in a release.
@@ -211,26 +258,25 @@ pub async fn plan_install(
     hw: &HardwareInfo,
     engines_dir: &Path,
 ) -> AppResult<(EngineJob, Vec<DownloadFile>)> {
-    let release = latest_release(http, kind).await?;
     let candidates: Vec<VariantSpec> = match variant {
         Some(id) => variants(kind).into_iter().filter(|v| v.id == id).collect(),
         None => ranked_variants(kind, hw),
     };
-    for spec in candidates {
-        if let Some(assets) = select_assets(&release, &spec) {
+    match find_build(http, kind, &candidates).await? {
+        Ok((release, spec, assets)) => {
             let target_dir = engines_dir.join(format!("{:?}", kind).to_lowercase()).join(format!("{}-{}", spec.id, sanitize(&release.tag)));
             let tmp = engines_dir.join("downloads");
             let files = assets
                 .iter()
                 .map(|a| DownloadFile { url: a.url.clone(), name: a.name.clone(), dest: tmp.join(&a.name), size: a.size, sha256: None, auth: false })
                 .collect();
-            return Ok((EngineJob { kind, variant: spec.id.to_string(), version: release.tag.clone(), target_dir }, files));
+            Ok((EngineJob { kind, variant: spec.id.to_string(), version: release.tag.clone(), target_dir }, files))
         }
+        Err(tag) => Err(AppError::msg(format!(
+            "No prebuilt {:?} build for this system in release {} or recent releases. You can build it yourself and set the executable path in Settings → Engines.",
+            kind, tag
+        ))),
     }
-    Err(AppError::msg(format!(
-        "No prebuilt {:?} build for this system in release {}. You can build it yourself and set the executable path in Settings → Engines.",
-        kind, release.tag
-    )))
 }
 
 fn sanitize(s: &str) -> String {
@@ -449,6 +495,33 @@ mod tests {
         let w = release(&["whisper-bin-ubuntu-x64.tar.gz", "whisper-bin-x64.zip"]);
         let specs = variants(EngineKind::Whisper);
         assert_eq!(select_assets(&w, &specs[0]).unwrap()[0].name, "whisper-bin-ubuntu-x64.tar.gz");
+    }
+
+    #[test]
+    fn build_found_in_prerelease_when_stable_has_no_assets() {
+        // whisper.cpp: stable v* releases carry no binaries, nightly b* pre-releases do.
+        let mut stable = release(&[]);
+        stable.tag = "v1.9.6".into();
+        let all: Vec<&str> = [
+            "whisper-bin-ubuntu-x64.tar.gz",
+            "whisper-bin-ubuntu-arm64.tar.gz",
+            "whisper-bin-x64.zip",
+            "whisper-blas-bin-x64.zip",
+            "whisper-bin-win-cuda-12.4.0-x64.zip",
+            "whisper-bin-win-cuda-11.8.0-x64.zip",
+            "whisper-bin-win-cpu-arm64.zip",
+        ]
+        .to_vec();
+        let mut older = release(&all);
+        older.tag = "b3000".into();
+        let mut nightly = release(&all);
+        nightly.tag = "b3100".into();
+        let specs = variants(EngineKind::Whisper);
+        assert!(pick_build(std::slice::from_ref(&stable), &specs).is_none());
+        let (r, spec, assets) = pick_build(&[stable, nightly, older], &specs).unwrap();
+        assert_eq!(r.tag, "b3100");
+        assert_eq!(spec.id, specs[0].id);
+        assert_eq!(assets.len(), 1);
     }
 
     #[cfg(windows)]
