@@ -41,6 +41,24 @@ jobs:
 
       - run: npm ci
 
+      # Updates are signed with TAURI_SIGNING_PRIVATE_KEY. Without it the installers are still
+      # built and released, but without update packages, and installed copies won't see them.
+      - name: Updater signing
+        id: signing
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "args=" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Unsigned release::TAURI_SIGNING_PRIVATE_KEY is not set: building without update packages. See README, section Updates."
+            echo '{"bundle":{"createUpdaterArtifacts":false}}' > tauri.nosign.json
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "args=--config tauri.nosign.json" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -52,6 +70,7 @@ jobs:
           releaseName: OpenNeural ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
           releaseDraft: true
           prerelease: false
+          args: ${{ steps.signing.outputs.args }}
           # latest.json lets installed copies update themselves.
-          includeUpdaterJson: true
+          includeUpdaterJson: ${{ steps.signing.outputs.signed == 'true' }}
           updaterJsonPreferNsis: true

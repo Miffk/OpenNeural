@@ -65,3 +65,5 @@ Updates are signed with a minisign key. The public key is in `src-tauri/tauri.co
 3. If the key is new, replace `pubkey` in `tauri.conf.json` with the contents of `openneural.key.pub`.
 
 Don't lose the private key: installs that trust one key won't accept an update signed with another.
+
+Without the `TAURI_SIGNING_PRIVATE_KEY` secret the release is still built, but without update packages and `latest.json`: the installers can be downloaded by hand, and installed copies won't see the release. The build log shows an "Unsigned release" warning.

@@ -1,9 +1,12 @@
 name: CI
 
+# Every push is checked, whatever the branch is called; pull requests too.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    tags-ignore: ["**"]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
